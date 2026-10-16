@@ -333,12 +333,15 @@ export type SleepSession = {
   endedAt?: Timestamp;
 };
 
+export type MeasurementSide = "left" | "right" | "bilateral";
+
 export type Measurement = {
   id: ID;
   type: MeasurementType;
   value: number;
   unit: MeasurementUnit;
   timestamp: Timestamp;
+  side?: MeasurementSide;
 };
 
 export type JournalEntry = {
@@ -355,6 +358,13 @@ export type GoalType =
   | "maintainWeight"
   | "improveEndurance";
 
+export type StructuredNorthStarMetric = {
+  kind: "measurement" | "lift" | "custom";
+  key: string;
+  targetValue: number;
+  unit: string;
+};
+
 export type NorthStar = {
   title: string;
   why: string;
@@ -363,6 +373,7 @@ export type NorthStar = {
   metric?: MeasurementType;
   targetValue?: number;
   unit?: MeasurementUnit;
+  structuredMetric?: StructuredNorthStarMetric;
 };
 
 export type PersonalRecord = {
@@ -373,6 +384,8 @@ export type PersonalRecord = {
   timestamp: Timestamp;
 };
 
+export type PhotoKind = "front" | "side" | "back" | "custom";
+
 export type ProgressPhoto = {
   id: ID;
   /** file:// URI of the copy stored in the app's documents directory. */
@@ -381,6 +394,9 @@ export type ProgressPhoto = {
   date: string;
   timestamp: Timestamp;
   note?: string;
+  kind?: PhotoKind;
+  pose?: string;
+  sessionId?: string;
 };
 
 export type DailyActivity = {

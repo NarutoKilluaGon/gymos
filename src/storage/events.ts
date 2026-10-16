@@ -79,6 +79,8 @@ export async function appendEvent<
   return event;
 }
 
+export const recordEvent = appendEvent;
+
 export async function getEvents(
   filter?: {
     type?: EventType;

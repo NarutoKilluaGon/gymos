@@ -1,3 +1,4 @@
+import { appendEvent } from "@/storage/events";
 import {
   getStorage,
   setStorage,
@@ -13,16 +14,29 @@ export async function getTodaySteps(): Promise<number> {
   return all[getTodayKey()] ?? 0;
 }
 
-export async function setTodaySteps(count: number): Promise<void> {
+export async function setTodaySteps(
+  count: number,
+  source: "pedometer" | "manual" = "pedometer",
+): Promise<void> {
   const all = (await getStorage<StepsStore>(STEPS_KEY)) ?? {};
-  all[getTodayKey()] = Math.max(0, Math.floor(count));
+  const clamped = Math.max(0, Math.floor(count));
+  all[getTodayKey()] = clamped;
   await setStorage(STEPS_KEY, all);
+
+  await appendEvent("steps.recorded", {
+    date: getTodayKey(),
+    count: clamped,
+    source,
+  });
 }
 
-export async function addSteps(delta: number): Promise<number> {
+export async function addSteps(
+  delta: number,
+  source: "pedometer" | "manual" = "pedometer",
+): Promise<number> {
   if (delta === 0) return getTodaySteps();
   const current = await getTodaySteps();
   const next = Math.max(0, current + delta);
-  await setTodaySteps(next);
+  await setTodaySteps(next, source);
   return next;
 }

@@ -2,21 +2,63 @@ import { getAllDailyActivities, readAllDailyActivitiesUnlocked, readDailyActivit
 import { appendEvent } from "@/storage/events";
 import type {
   Measurement,
+  MeasurementSide,
   MeasurementType,
   MeasurementUnit,
 } from "@/types/gymos";
 import { getTodayKey } from "@/utils/date";
 import { createId } from "@/utils/id";
 
+export function normalizeMeasurement(raw: unknown): Measurement | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const m = raw as Record<string, unknown>;
+  if (
+    typeof m.id !== "string" ||
+    typeof m.type !== "string" ||
+    typeof m.value !== "number" ||
+    typeof m.unit !== "string"
+  ) {
+    return null;
+  }
+  const timestamp = typeof m.timestamp === "string" ? m.timestamp : new Date().toISOString();
+  const side =
+    m.side === "left" || m.side === "right" || m.side === "bilateral"
+      ? (m.side as MeasurementSide)
+      : undefined;
+
+  return {
+    id: m.id,
+    type: m.type as MeasurementType,
+    value: m.value,
+    unit: m.unit as MeasurementUnit,
+    timestamp,
+    ...(side ? { side } : {}),
+  };
+}
+
 export async function addMeasurement(
-  type: MeasurementType,
-  value: number,
-  unit: MeasurementUnit,
+  typeOrObj:
+    | MeasurementType
+    | {
+        type: MeasurementType;
+        value: number;
+        unit: MeasurementUnit;
+        side?: MeasurementSide;
+        date?: string;
+      },
+  valueArg?: number,
+  unitArg?: MeasurementUnit,
+  sideArg?: MeasurementSide,
 ): Promise<Measurement> {
+  const isObj = typeof typeOrObj === "object" && typeOrObj !== null;
+  const type = isObj ? typeOrObj.type : typeOrObj;
+  const value = isObj ? typeOrObj.value : valueArg!;
+  const unit = isObj ? typeOrObj.unit : unitArg!;
+  const side = isObj ? typeOrObj.side : sideArg;
+  const date = isObj && typeOrObj.date ? typeOrObj.date : getTodayKey();
+
   const saved = await withDailyLock(async () => {
-    const activity = await readDailyActivityUnlocked(
-      getTodayKey(),
-    );
+    const activity = await readDailyActivityUnlocked(date);
 
     const measurement: Measurement = {
       id: createId(),
@@ -24,6 +66,7 @@ export async function addMeasurement(
       value,
       unit,
       timestamp: new Date().toISOString(),
+      ...(side ? { side } : {}),
     };
 
     if (!Array.isArray(activity.measurements)) {
@@ -119,10 +162,10 @@ export async function getMeasurements(
     .flatMap((activity) =>
       Array.isArray(activity.measurements) ? activity.measurements : [],
     )
+    .map(normalizeMeasurement)
     .filter(
       (measurement): measurement is Measurement =>
-        measurement != null &&
-        typeof measurement === "object" &&
+        measurement !== null &&
         (type === undefined || measurement.type === type),
     )
     .sort(

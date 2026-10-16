@@ -1,3 +1,4 @@
+import { recordEvent } from "@/storage/events";
 import { createMutex } from "@/storage/mutex";
 import { getStorage, setStorage } from "@/storage/storage";
 import { MUSCLE_GROUPS, type MuscleGroup } from "@/data/exercises";
@@ -62,9 +63,68 @@ export function updateForgeSettings(
   change: (current: ForgeSettings) => ForgeSettings,
 ): Promise<ForgeSettings> {
   return settingsMutex.runExclusive(async () => {
-    const next = normalizeForgeSettings(change(await readUnlocked()));
+    const current = await readUnlocked();
+    const next = normalizeForgeSettings(change(current));
 
     await setStorage(SETTINGS_KEY, next);
+
+    // 1. plan.created: new plans in next.plans not in current.plans
+    for (const plan of next.plans) {
+      if (!current.plans.some((p) => p.id === plan.id)) {
+        await recordEvent("plan.created", {
+          planId: plan.id,
+          name: plan.name,
+          dayCount: plan.days.length,
+        });
+      }
+    }
+
+    // 2. plan.archived: plans in current.plans not in next.plans
+    for (const plan of current.plans) {
+      if (!next.plans.some((p) => p.id === plan.id)) {
+        await recordEvent("plan.archived", {
+          planId: plan.id,
+          name: plan.name,
+        });
+      }
+    }
+
+    // 3. plan.activated: activePlanId changed
+    if (next.activePlanId !== current.activePlanId && next.activePlanId) {
+      const activePlan = next.plans.find((p) => p.id === next.activePlanId);
+      if (activePlan) {
+        await recordEvent("plan.activated", {
+          planId: activePlan.id,
+          name: activePlan.name,
+        });
+      }
+    }
+
+    // 4. deload.toggled: deload changed
+    const currentActive = current.plans.find((p) => p.id === current.activePlanId);
+    const nextActive = next.plans.find((p) => p.id === next.activePlanId);
+    if (currentActive && nextActive && Boolean(currentActive.deload) !== Boolean(nextActive.deload)) {
+      await recordEvent("deload.toggled", {
+        active: Boolean(nextActive.deload),
+      });
+    }
+
+    // 5. plan.day.edited: day modified or added in active plan (or any plan)
+    for (const nextPlan of next.plans) {
+      const currPlan = current.plans.find((p) => p.id === nextPlan.id);
+      if (currPlan) {
+        for (const nextDay of nextPlan.days) {
+          const currDay = currPlan.days.find((d) => d.id === nextDay.id);
+          if (!currDay || JSON.stringify(currDay) !== JSON.stringify(nextDay)) {
+            await recordEvent("plan.day.edited", {
+              planId: nextPlan.id,
+              dayId: nextDay.id,
+              name: nextDay.name,
+            });
+          }
+        }
+      }
+    }
 
     return next;
   });

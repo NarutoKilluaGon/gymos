@@ -28,7 +28,21 @@ export type EventType =
   | "measurement.deleted"
   | "journal.logged"
   | "weight.logged"
-  | "northstar.changed";
+  | "northstar.changed"
+  | "supplement.taken"
+  | "supplement.skipped"
+  | "supplement.created"
+  | "supplement.archived"
+  | "plan.created"
+  | "plan.activated"
+  | "plan.archived"
+  | "plan.day.edited"
+  | "deload.toggled"
+  | "target.changed"
+  | "steps.recorded"
+  | "photo.added"
+  | "photo.deleted"
+  | "module.toggled";
 
 /**
  * Typed payload for each event variant.
@@ -125,6 +139,72 @@ export type EventPayload = {
   "northstar.changed": {
     previousTitle?: string;
     newTitle: string;
+  };
+  "supplement.taken": {
+    supplementId: ID;
+    name: string;
+    date: string;
+    dosage?: string;
+  };
+  "supplement.skipped": {
+    supplementId: ID;
+    name: string;
+    date: string;
+  };
+  "supplement.created": {
+    supplementId: ID;
+    name: string;
+    dosage?: string;
+    timing?: string;
+  };
+  "supplement.archived": {
+    supplementId: ID;
+    name: string;
+  };
+  "plan.created": {
+    planId: ID;
+    name: string;
+    dayCount: number;
+  };
+  "plan.activated": {
+    planId: ID;
+    name: string;
+  };
+  "plan.archived": {
+    planId: ID;
+    name: string;
+  };
+  "plan.day.edited": {
+    planId: ID;
+    dayId: ID;
+    name: string;
+  };
+  "deload.toggled": {
+    active: boolean;
+    previousWeightReductionPct?: number;
+  };
+  "target.changed": {
+    module: "forge" | "nourish" | "body" | "habits";
+    key: string;
+    from: any;
+    to: any;
+  };
+  "steps.recorded": {
+    date: string;
+    count: number;
+    source: "pedometer" | "manual";
+  };
+  "photo.added": {
+    photoId: ID;
+    date: string;
+    kind?: string;
+  };
+  "photo.deleted": {
+    photoId: ID;
+  };
+  "module.toggled": {
+    moduleId: string;
+    enabled: boolean;
   };
 };
 

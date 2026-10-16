@@ -1,3 +1,4 @@
+import { appendEvent } from "@/storage/events";
 import {
   getStorage,
   setStorage,
@@ -40,6 +41,29 @@ export async function setSupplementTaken(
   all[dateKey] = logs;
 
   await setStorage(SUPPLEMENT_LOGS_KEY, all);
+
+  try {
+    const supplements = await getSupplements();
+    const found = supplements.find((s) => s.id === supplementId);
+    const name = found?.name ?? supplementId;
+
+    if (taken) {
+      await appendEvent("supplement.taken", {
+        supplementId,
+        name,
+        date: dateKey,
+        dosage: found?.dosage,
+      });
+    } else {
+      await appendEvent("supplement.skipped", {
+        supplementId,
+        name,
+        date: dateKey,
+      });
+    }
+  } catch {
+    // Best effort event logging
+  }
 }
 
 export type SupplementProgress = {

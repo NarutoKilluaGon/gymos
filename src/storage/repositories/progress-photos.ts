@@ -1,12 +1,39 @@
 import { Directory, File, Paths } from "expo-file-system";
 
+import { appendEvent } from "@/storage/events";
 import { createMutex } from "@/storage/mutex";
 import { getStorage, setStorage } from "@/storage/storage";
-import type { ProgressPhoto } from "@/types/gymos";
+import type { PhotoKind, ProgressPhoto } from "@/types/gymos";
 import { getTodayKey } from "@/utils/date";
 import { createId } from "@/utils/id";
 
 const PHOTOS_KEY = "@gymos/progress-photos";
+
+export function normalizeProgressPhoto(raw: unknown): ProgressPhoto | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const p = raw as Record<string, unknown>;
+  if (typeof p.id !== "string" || typeof p.uri !== "string") return null;
+  const kind =
+    p.kind === "front" || p.kind === "side" || p.kind === "back" || p.kind === "custom"
+      ? (p.kind as PhotoKind)
+      : undefined;
+  const pose = typeof p.pose === "string" ? p.pose : undefined;
+  const sessionId = typeof p.sessionId === "string" ? p.sessionId : undefined;
+  const note = typeof p.note === "string" ? p.note : undefined;
+  const date = typeof p.date === "string" ? p.date : getTodayKey();
+  const timestamp = typeof p.timestamp === "string" ? p.timestamp : new Date().toISOString();
+
+  return {
+    id: p.id,
+    uri: p.uri,
+    date,
+    timestamp,
+    ...(note ? { note } : {}),
+    ...(kind ? { kind } : {}),
+    ...(pose ? { pose } : {}),
+    ...(sessionId ? { sessionId } : {}),
+  };
+}
 
 /** Serializes every read -> modify -> write of PHOTOS_KEY so overlapping
  *  add/delete calls can't each persist a stale snapshot (lost update or
@@ -31,19 +58,49 @@ function photosDirectory(): Directory {
 }
 
 export async function getProgressPhotos(): Promise<ProgressPhoto[]> {
-  const photos =
-    (await getStorage<ProgressPhoto[]>(PHOTOS_KEY)) ?? [];
+  const stored = (await getStorage<unknown[]>(PHOTOS_KEY)) ?? [];
 
-  return [...photos].sort(
-    (a, b) =>
-      new Date(b.timestamp).getTime() -
-      new Date(a.timestamp).getTime(),
-  );
+  return stored
+    .map(normalizeProgressPhoto)
+    .filter((p): p is ProgressPhoto => p !== null)
+    .sort(
+      (a, b) =>
+        new Date(b.timestamp).getTime() -
+        new Date(a.timestamp).getTime(),
+    );
 }
 
 export async function addProgressPhoto(
-  sourceUri: string,
+  sourceUriOrObj:
+    | string
+    | {
+        uri: string;
+        kind?: PhotoKind;
+        pose?: string;
+        sessionId?: string;
+        note?: string;
+        notes?: string;
+        date?: string;
+      },
+  extraArg?: {
+    kind?: PhotoKind;
+    pose?: string;
+    sessionId?: string;
+    note?: string;
+  },
 ): Promise<ProgressPhoto> {
+  const isObj = typeof sourceUriOrObj === "object" && sourceUriOrObj !== null;
+  const sourceUri = isObj ? sourceUriOrObj.uri : sourceUriOrObj;
+  const extra = isObj
+    ? {
+        kind: sourceUriOrObj.kind,
+        pose: sourceUriOrObj.pose,
+        sessionId: sourceUriOrObj.sessionId,
+        note: sourceUriOrObj.note ?? sourceUriOrObj.notes,
+      }
+    : extraArg;
+  const photoDate = isObj && sourceUriOrObj.date ? sourceUriOrObj.date : getTodayKey();
+
   const dir = photosDirectory();
 
   if (!dir.exists) {
@@ -67,8 +124,12 @@ export async function addProgressPhoto(
     const photo: ProgressPhoto = {
       id,
       uri: destination.uri,
-      date: getTodayKey(),
+      date: photoDate,
       timestamp: new Date().toISOString(),
+      ...(extra?.note ? { note: extra.note } : {}),
+      ...(extra?.kind ? { kind: extra.kind } : {}),
+      ...(extra?.pose ? { pose: extra.pose } : {}),
+      ...(extra?.sessionId ? { sessionId: extra.sessionId } : {}),
     };
 
     // The copy above stays outside the lock (it is slow and doesn't touch
@@ -77,6 +138,12 @@ export async function addProgressPhoto(
       const current = await getProgressPhotos();
 
       await setStorage(PHOTOS_KEY, [...current, photo]);
+    });
+
+    await appendEvent("photo.added", {
+      photoId: photo.id,
+      date: photo.date,
+      kind: photo.kind,
     });
 
     return photo;
@@ -109,6 +176,8 @@ export async function deleteProgressPhoto(
   });
 
   if (photo) {
+    await appendEvent("photo.deleted", { photoId: id });
+
     const file = new File(photo.uri);
 
     try {
