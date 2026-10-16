@@ -31,15 +31,20 @@ import {
 import { getDescriptionAiProvider } from "@/services/meal-description-ai-provider";
 import {
   isSavedMeal,
+  archiveSavedFood,
+  unarchiveSavedFood,
   type SavedFood,
 } from "@/storage/repositories/saved-foods";
+import { LibraryList, type LibraryItem } from "@/components/ds/library-list";
+import { FoodDetailView } from "@/components/ds/food-detail-view";
+import { FOOD_DEFINITIONS } from "@/data/foods";
 import type { MealSlot } from "@/types/gymos";
 import type { DraftItem } from "@/types/nourish";
 import { getTodayKey } from "@/utils/date";
 import { showToast, showUndoToast } from "@/utils/toast";
 
 type Nourish = ReturnType<typeof useNourish>;
-type KitchenTab = "meals" | "foods" | "recipes";
+type KitchenTab = "foods" | "saved" | "meals" | "recipes";
 
 const MEAL_SLOTS: readonly MealSlot[] = [
   "Breakfast",
@@ -99,7 +104,8 @@ function IngredientStatusChip({
 
 export function KitchenView({ nourish }: { nourish: Nourish }) {
   const { data, actions } = nourish;
-  const [tab, setTab] = useState<KitchenTab>("meals");
+  const [tab, setTab] = useState<KitchenTab>("foods");
+  const [foodScope, setFoodScope] = useState("all");
 
   // Detail Sheet state
   const [detailFood, setDetailFood] = useState<SavedFood | null>(null);
@@ -163,6 +169,55 @@ export function KitchenView({ nourish }: { nourish: Nourish }) {
     );
 
   const shown = tab === "meals" ? meals : tab === "recipes" ? recipes : foods;
+
+  const foodLibraryItems = (foods: SavedFood[]): LibraryItem[] => {
+    const savedItems: LibraryItem[] = foods.map((f) => ({
+      id: f.id,
+      name: f.name,
+      sub: f.qty || "1 serving",
+      rightValue: `${Math.round(f.calories ?? 0)} kcal · ${Math.round(f.protein ?? 0)}g P`,
+      category: "saved",
+      uses: f.uses,
+      lastUsedAt: f.lastUsedAt,
+      archived: f.archived,
+    }));
+
+    const curatedItems: LibraryItem[] = FOOD_DEFINITIONS.map((def) => ({
+      id: `curated-${def.id}`,
+      name: def.name,
+      sub: def.pieceG ? `1 piece (~${def.pieceG}g)` : "Per 100g",
+      rightValue: `${Math.round(def.caloriesPer100g)} kcal · ${Math.round(def.proteinPer100g)}g P`,
+      category: "all",
+    }));
+
+    return [...savedItems, ...curatedItems];
+  };
+
+  const libraryItems = foodLibraryItems(foods);
+
+  const handleSelectLibraryFood = (item: LibraryItem) => {
+    tap();
+    const found = (data?.saved ?? []).find((s) => s.id === item.id);
+    if (found) {
+      setDetailFood(found);
+    } else {
+      const defId = item.id.replace(/^curated-/, "");
+      const def = FOOD_DEFINITIONS.find((d) => d.id === defId);
+      if (def) {
+        setDetailFood({
+          id: `curated-${def.id}`,
+          name: def.name,
+          calories: def.caloriesPer100g,
+          protein: def.proteinPer100g,
+          carbs: def.carbsPer100g,
+          fat: def.fatPer100g,
+          qty: def.pieceG ? `1 piece (${def.pieceG}g)` : "100 g",
+          createdAt: new Date().toISOString(),
+        });
+      }
+    }
+  };
+
   const aiProvider = getDescriptionAiProvider();
 
   // Recipe Per-serving
@@ -494,6 +549,90 @@ export function KitchenView({ nourish }: { nourish: Nourish }) {
     setNewRecipeOpen(true);
   }
 
+  if (detailFood) {
+    return (
+      <FoodDetailView
+        food={detailFood}
+        onBack={() => setDetailFood(null)}
+        onLog={(food) => openLogModal(food)}
+        onEdit={(food) => {
+          if (food.recipe) {
+            startEditRecipe(food);
+          } else {
+            setFoodName(food.name);
+            setFoodPortion(food.qty || "");
+            setFoodKcal(food.calories ? String(food.calories) : "");
+            setFoodP(food.protein ? String(food.protein) : "");
+            setFoodC(food.carbs ? String(food.carbs) : "");
+            setFoodF(food.fat ? String(food.fat) : "");
+            setNewFoodOpen(true);
+          }
+        }}
+        onArchive={async (food) => {
+          await archiveSavedFood(food.id);
+          await nourish.reload();
+          setDetailFood((prev) => (prev ? { ...prev, archived: true } : null));
+          showToast("Food archived");
+        }}
+        onRestore={async (food) => {
+          await unarchiveSavedFood(food.id);
+          await nourish.reload();
+          setDetailFood((prev) => (prev ? { ...prev, archived: false } : null));
+          showToast("Food restored");
+        }}
+        onDelete={(food) => {
+          deleteSavedItem(food);
+        }}
+      >
+        <Sheet
+          visible={logModalFood !== null}
+          onClose={() => setLogModalFood(null)}
+          title={logModalFood ? `Log ${logModalFood.name}` : "Log"}
+        >
+          {logModalFood ? (
+            <View style={s.logModalContent}>
+              <Label>Target Slot</Label>
+              <View style={s.slotPills}>
+                {MEAL_SLOTS.map((slot) => (
+                  <Pill
+                    key={slot}
+                    label={slot}
+                    active={logSlot === slot}
+                    onPress={() => setLogSlot(slot)}
+                  />
+                ))}
+              </View>
+              <Label>Servings</Label>
+              <View style={s.servingsRow}>
+                {[0.5, 1, 1.5, 2].map((num) => (
+                  <Pill
+                    key={num}
+                    label={num === 0.5 ? "½" : num === 1.5 ? "1½" : String(num)}
+                    active={!customServingsText && logServingsMultiplier === num}
+                    onPress={() => {
+                      setLogServingsMultiplier(num);
+                      setCustomServingsText("");
+                    }}
+                  />
+                ))}
+              </View>
+              <Field
+                label="Custom servings"
+                value={customServingsText}
+                onChangeText={setCustomServingsText}
+                keyboardType="numeric"
+                placeholder="e.g. 2.5"
+              />
+              <View style={s.top}>
+                <Button label="Log food" onPress={() => void executeLog()} />
+              </View>
+            </View>
+          ) : null}
+        </Sheet>
+      </FoodDetailView>
+    );
+  }
+
   return (
     <ScrollView
       contentContainerStyle={s.scroll}
@@ -518,170 +657,124 @@ export function KitchenView({ nourish }: { nourish: Nourish }) {
             setTab(next as KitchenTab);
           }}
           options={[
+            { value: "foods", label: "Foods" },
+            { value: "saved", label: `Saved (${foods.length})` },
             { value: "meals", label: `Meals (${meals.length})` },
-            { value: "foods", label: `Saved (${foods.length})` },
             { value: "recipes", label: `Recipes (${recipes.length})` },
           ]}
         />
       </View>
 
-      {/* Tab Action Button */}
-      <View style={s.tabTopBar}>
-        {tab === "meals" ? (
-          <Button
-            label="+ New Meal"
-            onPress={() => {
-              tap();
-              setNewMealOpen(true);
-            }}
-          />
-        ) : tab === "foods" ? (
-          <Button
-            label="+ New Food"
-            onPress={() => {
-              tap();
-              setNewFoodOpen(true);
-            }}
-          />
-        ) : (
-          <Button
-            label="+ New Recipe"
-            onPress={() => {
-              tap();
-              setNewRecipeOpen(true);
-            }}
-          />
-        )}
-      </View>
-
-      {/* List Rows */}
-      {shown.length === 0 ? (
-        <View style={s.emptyBox}>
-          <Text style={s.emptyText}>
-            {tab === "meals"
-              ? "Build a meal here, or log food in Today and tap Save meal."
-              : tab === "foods"
-                ? "Foods you confirm show up here."
-                : "Build a recipe from ingredients; it divides into servings."}
-          </Text>
-        </View>
+      {tab === "foods" ? (
+        <LibraryList
+          accentColor={Q.accent.sage}
+          items={libraryItems}
+          scopeTabs={[
+            { id: "all", label: "All" },
+            { id: "saved", label: "Saved" },
+          ]}
+          selectedScope={foodScope}
+          onSelectScope={setFoodScope}
+          searchPlaceholder="Search foods..."
+          onSelectItem={handleSelectLibraryFood}
+          onAddItem={() => {
+            tap();
+            setNewFoodOpen(true);
+          }}
+          addLabel="+ New Food"
+          onRestoreItem={async (item) => {
+            await unarchiveSavedFood(item.id);
+            await nourish.reload();
+            showToast("Food restored");
+          }}
+        />
       ) : (
-        <View style={s.listContainer}>
-          {shown.map((item) => {
-            const isMeal = isSavedMeal(item);
-            const isRec = item.recipe;
-            const count = item.foods?.length ?? 0;
+        <>
+          {/* Tab Action Button */}
+          <View style={s.tabTopBar}>
+            {tab === "meals" ? (
+              <Button
+                label="+ New Meal"
+                onPress={() => {
+                  tap();
+                  setNewMealOpen(true);
+                }}
+              />
+            ) : tab === "saved" ? (
+              <Button
+                label="+ New Food"
+                onPress={() => {
+                  tap();
+                  setNewFoodOpen(true);
+                }}
+              />
+            ) : (
+              <Button
+                label="+ New Recipe"
+                onPress={() => {
+                  tap();
+                  setNewRecipeOpen(true);
+                }}
+              />
+            )}
+          </View>
 
-            const subText = isMeal
-              ? `${Math.round(item.calories ?? 0)} kcal · P ${Math.round(item.protein ?? 0)} · ${count} ${count === 1 ? "item" : "items"}`
-              : isRec
-                ? `${Math.round(item.calories ?? 0)} kcal / serving · P ${Math.round(item.protein ?? 0)}${item.servings ? ` · ${item.servings} servings` : ""}`
-                : `${Math.round(item.calories ?? 0)} kcal · P ${Math.round(item.protein ?? 0)}${item.qty ? ` · ${item.qty}` : ""}`;
+          {/* List Rows */}
+          {shown.length === 0 ? (
+            <View style={s.emptyBox}>
+              <Text style={s.emptyText}>
+                {tab === "meals"
+                  ? "Build a meal here, or log food in Today and tap Save meal."
+                  : tab === "saved"
+                    ? "Foods you confirm show up here."
+                    : "Build a recipe from ingredients; it divides into servings."}
+              </Text>
+            </View>
+          ) : (
+            <View style={s.listContainer}>
+              {shown.map((item) => {
+                const isMeal = isSavedMeal(item);
+                const isRec = item.recipe;
+                const count = item.foods?.length ?? 0;
 
-            return (
-              <View key={item.id} style={s.listRow}>
-                <Pressable
-                  style={s.rowMain}
-                  onPress={() => {
-                    tap();
-                    setDetailFood(item);
-                  }}
-                >
-                  <Text style={s.rowName}>{item.name}</Text>
-                  <Text style={s.rowSub}>{subText}</Text>
-                </Pressable>
+                const subText = isMeal
+                  ? `${Math.round(item.calories ?? 0)} kcal · P ${Math.round(item.protein ?? 0)} · ${count} ${count === 1 ? "item" : "items"}`
+                  : isRec
+                    ? `${Math.round(item.calories ?? 0)} kcal / serving · P ${Math.round(item.protein ?? 0)}${item.servings ? ` · ${item.servings} servings` : ""}`
+                    : `${Math.round(item.calories ?? 0)} kcal · P ${Math.round(item.protein ?? 0)}${item.qty ? ` · ${item.qty}` : ""}`;
 
-                <View style={s.rowActions}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Log"
-                    hitSlop={{ top: 3, bottom: 3, left: 4, right: 4 }}
-                    onPress={() => openLogModal(item)}
-                    style={s.logBtn}
-                  >
-                    <Text style={s.logBtnText}>Log</Text>
-                  </Pressable>
-                </View>
-              </View>
-            );
-          })}
-        </View>
+                return (
+                  <View key={item.id} style={s.listRow}>
+                    <Pressable
+                      style={s.rowMain}
+                      onPress={() => {
+                        tap();
+                        setDetailFood(item);
+                      }}
+                    >
+                      <Text style={s.rowName}>{item.name}</Text>
+                      <Text style={s.rowSub}>{subText}</Text>
+                    </Pressable>
+
+                    <View style={s.rowActions}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Log"
+                        hitSlop={{ top: 3, bottom: 3, left: 4, right: 4 }}
+                        onPress={() => openLogModal(item)}
+                        style={s.logBtn}
+                      >
+                        <Text style={s.logBtnText}>Log</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          )}
+        </>
       )}
 
-      {/* Detail Sheet */}
-      <Sheet
-        visible={detailFood !== null}
-        onClose={() => setDetailFood(null)}
-        title={detailFood?.name ?? "Details"}
-      >
-        {detailFood ? (
-          <View style={s.detailSheetContent}>
-            <View style={s.detailMacros}>
-              <Text style={s.detailKcal}>
-                {Math.round(detailFood.calories ?? 0)} kcal
-              </Text>
-              <Text style={s.detailSubMacros}>
-                P {Math.round(detailFood.protein ?? 0)}g · C{" "}
-                {Math.round(detailFood.carbs ?? 0)}g · F{" "}
-                {Math.round(detailFood.fat ?? 0)}g
-              </Text>
-              {detailFood.qty ? (
-                <Text style={s.mute}>Portion: {detailFood.qty}</Text>
-              ) : null}
-            </View>
-
-            {detailFood.recipe ? (
-              <View style={s.breakdownSection}>
-                <Text style={s.breakdownTitle}>Recipe Ingredients</Text>
-                {detailFood.ingredients &&
-                detailFood.ingredients.length > 0 ? (
-                  detailFood.ingredients.map((ing, idx) => (
-                    <View key={idx} style={s.ingItem}>
-                      <Text style={s.ingItemName}>{ing.name}</Text>
-                      <Text style={s.ingItemQty}>{ing.qty}</Text>
-                    </View>
-                  ))
-                ) : (
-                  <Text style={s.warnText}>
-                    Ingredients weren&apos;t saved for this recipe
-                  </Text>
-                )}
-                <View style={s.top}>
-                  <Button
-                    label={
-                      detailFood.ingredients?.length
-                        ? "Edit recipe"
-                        : "Edit by rebuilding"
-                    }
-                    kind="ghost"
-                    onPress={() => startEditRecipe(detailFood)}
-                  />
-                </View>
-              </View>
-            ) : isSavedMeal(detailFood) ? (
-              <View style={s.breakdownSection}>
-                <Text style={s.breakdownTitle}>Meal Foods</Text>
-                {detailFood.foods?.map((f, idx) => (
-                  <View key={idx} style={s.ingItem}>
-                    <Text style={s.ingItemName}>{f.name}</Text>
-                    <Text style={s.ingItemQty}>
-                      {f.qty ?? `${Math.round(f.calories)} kcal`}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-            ) : null}
-
-            <View style={s.detailFooter}>
-              <Button
-                label="Delete"
-                kind="danger"
-                onPress={() => deleteSavedItem(detailFood)}
-              />
-            </View>
-          </View>
-        ) : null}
-      </Sheet>
 
       {/* Log Modal */}
       <Sheet

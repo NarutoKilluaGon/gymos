@@ -1,17 +1,15 @@
-import { BarChart3, Bell, BookOpen, Dumbbell, FileDown, FolderInput, History, Info, Pill, Scale, SlidersHorizontal, Trophy, Utensils } from "lucide-react-native";
+import { BarChart3, Bell, BookOpen, FileDown, FolderInput, History, Info, Pill, Scale, SlidersHorizontal, Trophy } from "lucide-react-native";
 import { useState } from "react";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { AboutSheet } from "@/components/hub/about-sheet";
 import { ExportSheet } from "@/components/hub/export-sheet";
 import { ImportSheet } from "@/components/hub/import-sheet";
-import { ExerciseLibrarySheet } from "@/components/hub/exercise-library-sheet";
 import { HubSectionRow } from "@/components/hub/hub-section-row";
 import { ModulesSheet } from "@/components/hub/modules-sheet";
 import { PersonalRecordsSheet } from "@/components/hub/prs-sheet";
 import { WorkoutHistorySheet } from "@/components/hub/workout-history-sheet";
 import { RemindersSheet } from "@/components/hub/reminders-sheet";
-import { HubSavedFoodsSheet } from "@/components/hub/saved-foods-sheet";
 import { SupplementsSheet } from "@/components/hub/supplements-sheet";
 import { InsightsSheet } from "@/components/insights/insights-sheet";
 import { JournalTimeline } from "@/components/journal/journal-timeline";
@@ -29,8 +27,6 @@ export default function HubScreen() {
   const { unit: weightUnit, toggle: toggleWeightUnit } = useWeightUnit();
   const [modulesOpen, setModulesOpen] = useState(false);
   const [remindersOpen, setRemindersOpen] = useState(false);
-  const [savedFoodsOpen, setSavedFoodsOpen] = useState(false);
-  const [libraryOpen, setLibraryOpen] = useState(false);
   const [supplementsOpen, setSupplementsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -122,25 +118,7 @@ export default function HubScreen() {
             onPress={() => setPrsOpen(true)}
           />
 
-          <Text style={styles.sectionHeader}>Library</Text>
-
-          <HubSectionRow
-            icon={Dumbbell}
-            title="Exercise Library"
-            subtitle="Browse by muscle group"
-            onPress={() => setLibraryOpen(true)}
-          />
-
-          <View style={styles.divider} />
-
-          <HubSectionRow
-            icon={Utensils}
-            title="Saved Foods"
-            subtitle="Foods you log often"
-            onPress={() => setSavedFoodsOpen(true)}
-          />
-
-          <View style={styles.divider} />
+          <Text style={styles.sectionHeader}>Habits</Text>
 
           <HubSectionRow
             icon={Pill}
@@ -211,25 +189,6 @@ export default function HubScreen() {
         </View>
       </Modal>
 
-      <HubSavedFoodsSheet
-        visible={savedFoodsOpen}
-        onClose={() => setSavedFoodsOpen(false)}
-      />
-
-      <Modal
-        visible={libraryOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setLibraryOpen(false)}
-      >
-        <View style={styles.modal}>
-          <Pressable
-            style={styles.backdrop}
-            onPress={() => setLibraryOpen(false)}
-          />
-          <ExerciseLibrarySheet onClose={() => setLibraryOpen(false)} />
-        </View>
-      </Modal>
 
       <Modal
         visible={supplementsOpen}

@@ -4,6 +4,7 @@ import {
   Animated,
   Easing,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -170,17 +171,34 @@ export function ExercisePickerSheet({
         autoCorrect={false}
         returnKeyType="search"
       />
-      <View style={s.wrap}>
-        <Pill label="All" active={!filterMuscle} onPress={() => setFilterMuscle(null)} />
-        {MUSCLE_ORDER.map((group) => (
-          <Pill
-            key={group}
-            label={group}
-            active={filterMuscle === group}
-            onPress={() => setFilterMuscle(filterMuscle === group ? null : group)}
-          />
-        ))}
-      </View>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={s.horizontalTabs}
+      >
+        <Pressable
+          onPress={() => setFilterMuscle(null)}
+          style={[s.textTab, !filterMuscle && s.textTabActive]}
+          accessibilityRole="button"
+          accessibilityState={{ selected: !filterMuscle }}
+        >
+          <Text style={[s.textTabText, !filterMuscle && s.textTabTextActive]}>All</Text>
+        </Pressable>
+        {MUSCLE_ORDER.map((group) => {
+          const active = filterMuscle === group;
+          return (
+            <Pressable
+              key={group}
+              onPress={() => setFilterMuscle(active ? null : group)}
+              style={[s.textTab, active && s.textTabActive]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+            >
+              <Text style={[s.textTabText, active && s.textTabTextActive]}>{group}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
 
       {shown.map((entry) => (
         <Pressable
@@ -1588,6 +1606,29 @@ export function CalendarSheet({
 
 const s = StyleSheet.create({
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 },
+  horizontalTabs: {
+    paddingVertical: 4,
+    gap: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 12,
+  },
+  textTab: {
+    paddingVertical: 8,
+    borderBottomWidth: 2,
+    borderBottomColor: "transparent",
+  },
+  textTabActive: {
+    borderBottomColor: Q.color.ink,
+  },
+  textTabText: {
+    fontSize: 14,
+    color: Q.color.mute,
+  },
+  textTabTextActive: {
+    color: Q.color.ink,
+    fontWeight: "600",
+  },
   row: {
     flexDirection: "row",
     alignItems: "center",

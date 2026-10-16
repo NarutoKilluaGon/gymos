@@ -212,3 +212,23 @@ export function renameCustomExercise(id: string, name: string): Promise<void> {
     );
   });
 }
+
+export function archiveCustomExercise(id: string): Promise<void> {
+  return customMutex.runExclusive(async () => {
+    const all = await readCustom();
+    await setStorage(
+      CUSTOM_KEY,
+      all.map((entry) => (entry.id === id ? { ...entry, archived: true } : entry)),
+    );
+  });
+}
+
+export function restoreCustomExercise(id: string): Promise<void> {
+  return customMutex.runExclusive(async () => {
+    const all = await readCustom();
+    await setStorage(
+      CUSTOM_KEY,
+      all.map((entry) => (entry.id === id ? { ...entry, archived: false } : entry)),
+    );
+  });
+}

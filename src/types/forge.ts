@@ -66,6 +66,7 @@ export type CustomExercise = {
   bodyweight: boolean;
   loadType?: LoadType;
   primaryMuscles?: string[];
+  archived?: boolean;
 };
 
 /** An exercise as the Forge screens use it, from any source. */
@@ -80,5 +81,6 @@ export type CatalogExercise = {
   loadType?: LoadType;
   primaryMuscles?: string[];
   aliases?: string[];
+  archived?: boolean;
 };
 
