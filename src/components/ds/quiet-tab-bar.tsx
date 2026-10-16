@@ -11,7 +11,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Q } from "@/constants/quiet";
 import { PressableScale } from "./pressable-scale";
 
-export type QuietTabKey = "index" | "workouts" | "nutrition" | "hub";
+export type QuietTabKey = "index" | "workouts" | "nutrition" | "compass" | "hub";
 
 export type QuietTabItem = {
   key: QuietTabKey;
@@ -20,10 +20,11 @@ export type QuietTabItem = {
 };
 
 export const QUIET_TABS: readonly QuietTabItem[] = [
-  { key: "index", label: "Home", accent: Q.accent.brass },
+  { key: "index", label: "Home", accent: Q.color.ink },
   { key: "workouts", label: "Forge", accent: Q.accent.ember },
   { key: "nutrition", label: "Nourish", accent: Q.accent.sage },
-  { key: "hub", label: "Hub", accent: Q.accent.brass },
+  { key: "compass", label: "Compass", accent: Q.accent.brass },
+  { key: "hub", label: "Hub", accent: Q.color.mute },
 ] as const;
 
 export type QuietTabBarProps = {
@@ -75,6 +76,8 @@ export function QuietTabBar({
                 styles.label,
                 isActive ? styles.labelActive : styles.labelInactive,
               ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
             >
               {tab.label}
             </Text>
@@ -110,7 +113,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   label: {
-    fontSize: 14,
+    fontSize: 12,
   },
   labelInactive: {
     fontFamily: Q.font.sansMedium,

@@ -585,3 +585,41 @@ const styles = StyleSheet.create({
     maxWidth: 280,
   },
 });
+
+export type RecentRecordSummary = {
+  exerciseId: string;
+  exerciseName: string;
+  weight: number;
+  reps: number;
+  unit: string;
+  date: string;
+};
+
+export function getRecentRecords(
+  sessions: readonly WorkoutSession[],
+  limit = 3,
+): RecentRecordSummary[] {
+  const records: RecentRecordSummary[] = [];
+  const completed = [...sessions]
+    .filter((s) => Boolean(s.endedAt))
+    .sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+
+  for (const s of completed) {
+    for (const ex of s.exercises) {
+      for (const st of ex.sets) {
+        if (st.completed && !st.warmup && st.weight && st.weight > 0) {
+          records.push({
+            exerciseId: ex.exerciseId,
+            exerciseName: ex.name,
+            weight: st.weight,
+            reps: st.reps,
+            unit: st.unit || "lb",
+            date: s.date || "",
+          });
+          if (records.length >= limit) return records;
+        }
+      }
+    }
+  }
+  return records;
+}
