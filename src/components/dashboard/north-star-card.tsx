@@ -15,6 +15,7 @@ import {
 import { LinearGradient } from "expo-linear-gradient";
 
 import { GymColors, Radius, Spacing, Typography } from "@/constants/theme";
+import { Q, alpha } from "@/constants/quiet";
 import { useWeightUnit } from "@/hooks/use-weight-unit";
 import { saveNorthStar } from "@/storage/repositories/north-star";
 import { convertWeight } from "@/storage/repositories/preferences";
@@ -78,7 +79,7 @@ function ShootingStar() {
       {/* Tail: ~130dp long, 2dp thick, rotated about -24 degrees running down-left from head */}
       <View style={styles.tailWrapper}>
         <LinearGradient
-          colors={["rgba(255, 255, 255, 0)", "#FFFFFF"]}
+          colors={[...Q.color.starTail]}
           start={{ x: 0, y: 0.5 }}
           end={{ x: 1, y: 0.5 }}
           style={styles.tail}
@@ -265,7 +266,7 @@ export function NorthStarCard({
       >
         <View style={styles.cardContainer}>
           <LinearGradient
-            colors={["#171a4a", "#241552", "#3a1b5e"]}
+            colors={[...Q.color.nightSky]}
             start={{ x: 0.15, y: 0 }}
             end={{ x: 0.85, y: 1 }}
             style={styles.card}
@@ -295,7 +296,7 @@ export function NorthStarCard({
             <View style={styles.content}>
               <View style={styles.headerRow}>
                 <View style={styles.eyebrowRow}>
-                  <Star size={12} color="#f2c46d" fill="#f2c46d" />
+                  <Star size={12} color={Q.color.starGold} fill={Q.color.starGold} />
                   <Text style={styles.eyebrow}>NORTH STAR</Text>
                 </View>
                 <Pressable
@@ -605,7 +606,7 @@ const styles = StyleSheet.create({
 
   starDot: {
     position: "absolute",
-    backgroundColor: "#FFFFFF",
+    backgroundColor: Q.color.ink,
   },
 
   content: {
@@ -632,20 +633,20 @@ const styles = StyleSheet.create({
   },
 
   editButtonSmallText: {
-    color: "rgba(255, 255, 255, 0.75)",
+    color: alpha(Q.color.ink, 0.75),
     fontSize: Typography.caption,
     fontWeight: "600",
   },
 
   eyebrow: {
-    color: "rgba(242, 196, 109, 0.85)",
+    color: alpha(Q.accent.brass, 0.85),
     fontSize: Typography.caption,
     fontWeight: "700",
     letterSpacing: 0.5,
   },
 
   title: {
-    color: "#FFFFFF",
+    color: Q.color.ink,
     fontSize: Typography.h2,
     fontWeight: "600",
     paddingRight: 60,
@@ -656,7 +657,7 @@ const styles = StyleSheet.create({
   },
 
   whyLabel: {
-    color: "#f2c46d",
+    color: Q.color.starGold,
     fontSize: Typography.caption,
     fontWeight: "700",
     letterSpacing: 0.6,
@@ -664,7 +665,7 @@ const styles = StyleSheet.create({
   },
 
   why: {
-    color: "rgba(255, 255, 255, 0.85)",
+    color: alpha(Q.color.ink, 0.85),
     fontSize: Typography.body,
     lineHeight: 22,
   },
@@ -698,7 +699,7 @@ const styles = StyleSheet.create({
     width: 22,
     height: 22,
     borderRadius: 11,
-    backgroundColor: "#b9a3ff",
+    backgroundColor: Q.accent.orchid,
     opacity: 0.4,
   },
 
@@ -709,7 +710,7 @@ const styles = StyleSheet.create({
     width: 14,
     height: 14,
     borderRadius: 7,
-    backgroundColor: "#f2c46d",
+    backgroundColor: Q.accent.brass,
     opacity: 0.6,
   },
 
@@ -720,8 +721,8 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: "#FFFFFF",
-    shadowColor: "#f2c46d",
+    backgroundColor: Q.color.ink,
+    shadowColor: Q.accent.brass,
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.8,
     shadowRadius: 6,
@@ -734,7 +735,7 @@ const styles = StyleSheet.create({
 
   backdrop: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: "rgba(0, 0, 0, 0.55)",
+    backgroundColor: Q.color.scrim,
   },
 
   sheet: {
@@ -875,7 +876,7 @@ const styles = StyleSheet.create({
   },
 
   toggleThumbOn: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: Q.color.ink,
   },
 
   goalFields: {

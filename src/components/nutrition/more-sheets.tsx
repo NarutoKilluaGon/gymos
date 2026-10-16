@@ -19,6 +19,7 @@ import {
   tap,
 } from "@/components/nutrition/nourish-ui";
 import { N, NRadius } from "@/constants/nourish-theme";
+import { Q, alpha } from "@/constants/quiet";
 import { CARDIO_ACTIVITIES } from "@/data/cardio";
 import { estimateCardio } from "@/services/nourish/cardio";
 import { MICRO_SPECS, type DayTotals } from "@/services/nourish/nutrition";
@@ -621,7 +622,7 @@ const s = StyleSheet.create({
   },
   calCellFaded: { opacity: 0.3 },
   calCellToday: { borderWidth: 1, borderColor: N.acc },
-  calCellSelected: { backgroundColor: "rgba(100, 160, 130, 0.2)" },
+  calCellSelected: { backgroundColor: alpha(Q.accent.sage, 0.2) },
   calCellNum: { color: N.ink, fontSize: 13, fontWeight: "500" },
   calCellNumFaded: { color: N.dim },
   calCellNumToday: { color: N.acc, fontWeight: "700" },

@@ -4,6 +4,7 @@ import {
 } from "lucide-react-native";
 import { useCallback, useState } from "react";
 import {
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -23,11 +24,13 @@ import { PressableScale } from "@/components/ds/pressable-scale";
 import { TextLinkBar } from "@/components/ds/text-link";
 import { WeekStrip } from "@/components/ds/week-strip";
 import { CardioSheet } from "@/components/nutrition/more-sheets";
+import { ExportSheet } from "@/components/hub/export-sheet";
 import { JournalSheet } from "@/components/quick-add/journal-sheet";
 import { SleepSheet, type SleepInput } from "@/components/quick-add/sleep-sheet";
 import { WeightSheet } from "@/components/quick-add/weight-sheet";
 import { Q } from "@/constants/quiet";
 import { DAILY_TARGETS } from "@/constants/targets";
+import { shouldShowExportNudge } from "@/services/export";
 import { useModules } from "@/contexts/modules-context";
 import { useTodayKey } from "@/hooks/use-today-key";
 import { useWeightUnit } from "@/hooks/use-weight-unit";
@@ -152,6 +155,8 @@ export default function HomeScreen() {
   const [weightSheetOpen, setWeightSheetOpen] = useState(false);
   const [sleepSheetOpen, setSleepSheetOpen] = useState(false);
   const [setupNorthStarOpen, setSetupNorthStarOpen] = useState(false);
+  const [showExportNudge, setShowExportNudge] = useState(false);
+  const [exportSheetOpen, setExportSheetOpen] = useState(false);
   const [steps, setSteps] = useState(0);
   const [sleep, setSleep] = useState<SleepSession[]>([]);
   const [streak, setStreak] = useState<Streak>({ days: 0, todayActive: false });
@@ -199,6 +204,7 @@ export default function HomeScreen() {
           setCalorieTarget(settings.kcal);
         });
         await load(getEnabledSupplementProgress, setSupplementProgress);
+        await load(shouldShowExportNudge, setShowExportNudge);
         await load(
           () => Promise.all([getForgeSettings(), getAllSessions()]),
           ([forgeSettings, allSessions]) => {
@@ -612,6 +618,19 @@ export default function HomeScreen() {
           ]}
         />
 
+        {showExportNudge && (
+          <Pressable
+            onPress={() => setExportSheetOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Export a backup. Your data lives only on this device."
+            style={styles.exportNudge}
+          >
+            <Text style={styles.exportNudgeText}>
+              Your data lives only on this device · <Text style={styles.exportNudgeLink}>Export a backup</Text>
+            </Text>
+          </Pressable>
+        )}
+
         {/* 6. First Run Checklist (if active) */}
         {!checklistDismissed && (
           <View style={styles.checklistSection}>
@@ -688,6 +707,14 @@ export default function HomeScreen() {
         visible={supplementSheetOpen}
         onClose={() => setSupplementSheetOpen(false)}
         onChanged={handleSupplementsChanged}
+      />
+
+      <ExportSheet
+        visible={exportSheetOpen}
+        onClose={() => {
+          setExportSheetOpen(false);
+          void shouldShowExportNudge().then(setShowExportNudge);
+        }}
       />
 
       {setupNorthStarOpen && !northStar && (
@@ -842,5 +869,18 @@ const styles = StyleSheet.create({
   },
   hiddenSink: {
     display: "none",
+  },
+  exportNudge: {
+    paddingTop: 12,
+    paddingBottom: 4,
+    alignItems: "center",
+  },
+  exportNudgeText: {
+    ...Q.type.caption,
+    color: Q.color.mute,
+    textAlign: "center",
+  },
+  exportNudgeLink: {
+    color: Q.accent.brass,
   },
 });

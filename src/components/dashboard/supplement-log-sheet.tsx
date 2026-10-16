@@ -13,6 +13,7 @@ import {
 } from "react-native";
 
 import { GymColors, Radius, Spacing, Typography } from "@/constants/theme";
+import { Q } from "@/constants/quiet";
 import type { Supplement } from "@/storage/repositories/supplements";
 import { getSupplements } from "@/storage/repositories/supplements";
 import {
@@ -179,7 +180,7 @@ const styles = StyleSheet.create({
 
   backdrop: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: "rgba(0, 0, 0, 0.55)",
+    backgroundColor: Q.color.scrim,
   },
 
   sheet: {

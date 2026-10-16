@@ -22,7 +22,7 @@ function discardCreatedFile(file: File): void {
       file.delete();
     }
   } catch (error) {
-    console.error("Couldn't clean up progress photo file", error);
+    if (__DEV__) console.error("Couldn't clean up progress photo file", error);
   }
 }
 
@@ -120,10 +120,12 @@ export async function deleteProgressPhoto(
       // file is an orphan no view or export can reach (exports iterate
       // records, not the directory). Failing here would report an error
       // for a delete that already succeeded.
-      console.error(
-        "Couldn't delete progress photo file",
-        error,
-      );
+      if (__DEV__) {
+        console.error(
+          "Couldn't delete progress photo file",
+          error,
+        );
+      }
     }
   }
 }

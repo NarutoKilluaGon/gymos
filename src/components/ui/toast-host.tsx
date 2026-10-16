@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Font } from "@/constants/design";
 import { N } from "@/constants/nourish-theme";
+import { Q, alpha } from "@/constants/quiet";
 import { hapticLight } from "@/utils/haptics";
 import { dismissToast, useToast } from "@/utils/toast";
 
@@ -221,12 +222,12 @@ export function ToastHost() {
   const isSuccess = toast.variant === "success";
 
   const borderColor = isError
-    ? "rgba(200, 99, 75, 0.45)"
+    ? alpha(Q.accent.red, 0.45)
     : isSuccess
-      ? "rgba(76, 154, 106, 0.45)"
+      ? alpha(Q.accent.sage, 0.45)
       : N.line;
 
-  const dotColor = isError ? N.bad : isSuccess ? N.ok : "#d4a24c";
+  const dotColor = isError ? Q.accent.red : isSuccess ? Q.accent.sage : Q.accent.brass;
   const bottomOffset = Math.max(16, insets.bottom) + 64;
 
   const translateY = reducedMotion
@@ -330,7 +331,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     zIndex: 9999,
     overflow: "hidden",
-    shadowColor: "#000",
+    shadowColor: Q.color.bg,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.35,
     shadowRadius: 10,
@@ -367,7 +368,7 @@ const styles = StyleSheet.create({
     fontFamily: Font.sans,
     fontSize: 14,
     fontWeight: "700",
-    color: "#d4a24c",
+    color: Q.accent.brass,
   },
   actionButtonText: {
     fontFamily: Font.sans,
@@ -380,12 +381,12 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: 2,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    backgroundColor: alpha(Q.color.ink, 0.08),
   },
   barFill: {
     height: 2,
     width: "100%",
-    backgroundColor: "#d4a24c",
+    backgroundColor: Q.accent.brass,
     transformOrigin: "left",
   },
 });

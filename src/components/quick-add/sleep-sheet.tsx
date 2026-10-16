@@ -18,6 +18,7 @@ import {
   Spacing,
   Typography,
 } from "@/constants/theme";
+import { Q } from "@/constants/quiet";
 
 export type SleepInput = {
   hours: number;
@@ -187,7 +188,7 @@ const styles = StyleSheet.create({
 
   backdrop: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: "rgba(0, 0, 0, 0.55)",
+    backgroundColor: Q.color.scrim,
   },
 
   sheet: {

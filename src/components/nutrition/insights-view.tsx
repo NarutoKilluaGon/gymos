@@ -11,7 +11,7 @@ import {
   fmtInt,
   tap,
 } from "@/components/nutrition/nourish-ui";
-import { Q } from "@/constants/quiet";
+import { Q, alpha } from "@/constants/quiet";
 import type { useNourish } from "@/hooks/use-nourish";
 import { useTodayKey } from "@/hooks/use-today-key";
 import {
@@ -45,8 +45,8 @@ type Nourish = ReturnType<typeof useNourish>;
 
 const SERIES: readonly { value: SeriesKey; label: string; color: string }[] = [
   { value: "protein", label: "Protein", color: Q.accent.sage },
-  { value: "carbs", label: "Carbs", color: "rgba(140, 197, 162, 0.7)" },
-  { value: "fat", label: "Fat", color: "rgba(140, 197, 162, 0.45)" },
+  { value: "carbs", label: "Carbs", color: alpha(Q.accent.sage, 0.7) },
+  { value: "fat", label: "Fat", color: alpha(Q.accent.sage, 0.45) },
   { value: "calories", label: "Calories", color: Q.accent.sage },
 ];
 

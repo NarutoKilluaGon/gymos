@@ -18,6 +18,13 @@ export const Q = {
     surface2: "#23211D",
     card: "#141311",
     scrim: "rgba(0, 0, 0, 0.6)",
+    nightSky: ["#171a4a", "#241552", "#3a1b5e"] as const,
+    starTail: ["rgba(255, 255, 255, 0)", "#FFFFFF"] as const,
+    starGold: "#f2c46d",
+    highlightGold: "rgba(217, 164, 65, 0.4)",
+    highlightGoldBg: "rgba(217, 164, 65, 0.08)",
+    warmGoldBg: "rgba(217, 164, 65, 0.15)",
+    failureRedBg: "rgba(209, 96, 74, 0.15)",
   },
 
   accent: {
@@ -25,6 +32,7 @@ export const Q = {
     ember: "#F0A04B", // Forge / Workouts, active workout CTA, timer, set pills
     sage: "#8CC5A2", // Nourish / Nutrition, logged meals, calorie progress
     periwinkle: "#93A9F2", // Move / Steps
+    orchid: "#B79AE8", // Sleep
     cyan: "#6CC4D8", // Water
     red: "#E5534B", // Over budget only, destructive actions, errors
   },
@@ -189,4 +197,16 @@ export type QuietTokens = typeof Q;
 /** 1px outline colour for accent-owned controls (accent at ~40% alpha). */
 export function accentOutline(color: string): string {
   return `${color}66`;
+}
+
+/** Generates an rgba string for a given hex color and opacity */
+export function alpha(color: string, opacity: number): string {
+  if (color.startsWith("#")) {
+    const hex = color.slice(1);
+    const r = parseInt(hex.length === 3 ? hex[0] + hex[0] : hex.slice(0, 2), 16);
+    const g = parseInt(hex.length === 3 ? hex[1] + hex[1] : hex.slice(2, 4), 16);
+    const b = parseInt(hex.length === 3 ? hex[2] + hex[2] : hex.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${opacity})`;
+  }
+  return color;
 }

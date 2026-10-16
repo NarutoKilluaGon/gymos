@@ -8,6 +8,7 @@
 
 import { Platform } from "react-native";
 import Constants, { ExecutionEnvironment } from "expo-constants";
+import { Q } from "@/constants/quiet";
 
 import type {
   ReminderConfig,
@@ -98,7 +99,7 @@ export async function setupNotifications(): Promise<void> {
       name: "Reminders",
       importance: Notifications.AndroidImportance.HIGH,
       vibrationPattern: [0, 250, 250, 250],
-      lightColor: "#8B9EFF",
+      lightColor: Q.accent.brass,
     });
   }
 }

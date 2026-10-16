@@ -7,6 +7,7 @@ import {
   Spacing,
   Typography,
 } from "@/constants/theme";
+import { Q, alpha } from "@/constants/quiet";
 import { buildInsightLines } from "@/services/insights";
 import { convertWeight, type WeightUnit } from "@/storage/repositories/preferences";
 import type { WeekInsights } from "@/types/insights";
@@ -327,7 +328,7 @@ const styles = StyleSheet.create({
     marginTop: Spacing.four,
     padding: Spacing.three,
     borderRadius: Radius.medium,
-    backgroundColor: "rgba(139, 158, 255, 0.08)",
+    backgroundColor: alpha(Q.accent.periwinkle, 0.08),
     gap: Spacing.one,
   },
 

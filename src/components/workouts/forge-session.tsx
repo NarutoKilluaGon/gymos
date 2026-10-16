@@ -38,6 +38,7 @@ import { SessionHeader } from "@/components/workouts/session-header";
 import { SummaryStrip } from "@/components/workouts/summary-strip";
 import { Screen } from "@/components/ds/screen";
 import { F } from "@/constants/forge-theme";
+import { Q, alpha } from "@/constants/quiet";
 import { useLiveSession, type ForgeData } from "@/hooks/use-forge";
 import { parseRepTarget } from "@/services/forge/build";
 import {
@@ -768,7 +769,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     backgroundColor: F.card,
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.08)",
+    borderColor: alpha(Q.color.ink, 0.08),
     borderStyle: "dashed",
     marginTop: 20,
     marginBottom: 16,

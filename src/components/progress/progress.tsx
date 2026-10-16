@@ -25,6 +25,7 @@ import {
   Spacing,
   Typography,
 } from "@/constants/theme";
+import { Q } from "@/constants/quiet";
 import { deleteMeasurement, getMeasurementHistory } from "@/storage/repositories/measurements";
 import {
   deleteProgressPhoto,
@@ -1006,7 +1007,7 @@ const styles = StyleSheet.create({
     width: 26,
     height: 26,
     borderRadius: 13,
-    backgroundColor: "rgba(0, 0, 0, 0.7)",
+    backgroundColor: Q.color.scrim,
     alignItems: "center",
     justifyContent: "center",
   },

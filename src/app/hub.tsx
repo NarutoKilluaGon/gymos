@@ -43,7 +43,7 @@ export default function HubScreen() {
       await applyReminders(prefs);
     } catch {
       // Scheduling failure shouldn't block closing the sheet.
-      console.error("Failed to apply reminders");
+      if (__DEV__) console.error("Failed to apply reminders");
     }
   }
 
@@ -274,50 +274,11 @@ export default function HubScreen() {
         </View>
       </Modal>
 
-      <Modal
-        visible={exportOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setExportOpen(false)}
-      >
-        <View style={styles.modal}>
-          <Pressable
-            style={styles.backdrop}
-            onPress={() => setExportOpen(false)}
-          />
-          <ExportSheet onClose={() => setExportOpen(false)} />
-        </View>
-      </Modal>
+      <ExportSheet visible={exportOpen} onClose={() => setExportOpen(false)} />
 
-      <Modal
-        visible={importOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setImportOpen(false)}
-      >
-        <View style={styles.modal}>
-          <Pressable
-            style={styles.backdrop}
-            onPress={() => setImportOpen(false)}
-          />
-          <ImportSheet onClose={() => setImportOpen(false)} />
-        </View>
-      </Modal>
+      <ImportSheet visible={importOpen} onClose={() => setImportOpen(false)} />
 
-      <Modal
-        visible={aboutOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setAboutOpen(false)}
-      >
-        <View style={styles.modal}>
-          <Pressable
-            style={styles.backdrop}
-            onPress={() => setAboutOpen(false)}
-          />
-          <AboutSheet onClose={() => setAboutOpen(false)} />
-        </View>
-      </Modal>
+      <AboutSheet visible={aboutOpen} onClose={() => setAboutOpen(false)} />
 
       <Modal
         visible={journalOpen}

@@ -13,6 +13,7 @@ import {
 
 import { GymCard } from "@/components/ui/gym-card";
 import { GymColors, Radius, Spacing, Typography } from "@/constants/theme";
+import { Q } from "@/constants/quiet";
 import { saveNorthStar } from "@/storage/repositories/north-star";
 import type { NorthStar } from "@/types/gymos";
 import { showToast } from "@/utils/toast";
@@ -59,7 +60,7 @@ export function NorthStarSetupCard({
     <>
       <GymCard style={styles.card}>
         <View style={styles.eyebrowRow}>
-          <Star size={12} color="#f2c46d" fill="#f2c46d" />
+          <Star size={12} color={Q.color.starGold} fill={Q.color.starGold} />
           <Text style={styles.eyebrow}>NORTH STAR</Text>
         </View>
 
@@ -169,7 +170,7 @@ const styles = StyleSheet.create({
   },
 
   eyebrow: {
-    color: "#f2c46d",
+    color: Q.accent.brass,
     fontSize: Typography.caption,
     fontWeight: "700",
     letterSpacing: 0.5,
@@ -210,7 +211,7 @@ const styles = StyleSheet.create({
 
   backdrop: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: "rgba(0, 0, 0, 0.55)",
+    backgroundColor: Q.color.scrim,
   },
 
   sheet: {

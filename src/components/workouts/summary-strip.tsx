@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Font } from "@/constants/design";
 import { F } from "@/constants/forge-theme";
+import { Q, alpha } from "@/constants/quiet";
 import { hapticLight } from "@/utils/haptics";
 
 type SummaryStripProps = {
@@ -183,7 +184,7 @@ const styles = StyleSheet.create({
     fontWeight: "500",
   },
   idleBtnFinish: {
-    backgroundColor: "rgba(245, 158, 11, 0.2)",
+    backgroundColor: alpha(Q.accent.ember, 0.2),
   },
   idleBtnFinishText: {
     fontSize: 12,

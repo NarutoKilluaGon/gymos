@@ -41,7 +41,7 @@ import {
   Sheet,
 } from "@/components/workouts/forge-ui";
 import { F } from "@/constants/forge-theme";
-import { Q } from "@/constants/quiet";
+import { Q, alpha } from "@/constants/quiet";
 import { type MuscleGroup } from "@/data/exercises";
 import { MUSCLES_BY_GROUP } from "@/data/muscles";
 import {
@@ -1687,7 +1687,7 @@ const s = StyleSheet.create({
   },
   calCellFaded: { opacity: 0.3 },
   calCellToday: { borderWidth: 1, borderColor: F.acc },
-  calCellInspected: { backgroundColor: "rgba(217, 164, 65, 0.2)" },
+  calCellInspected: { backgroundColor: alpha(Q.accent.brass, 0.2) },
   calCellNum: { color: F.ink, fontSize: 13, fontWeight: "500" },
   calCellNumFaded: { color: F.dim },
   calCellNumToday: { color: F.acc, fontWeight: "700" },
@@ -1703,7 +1703,7 @@ const s = StyleSheet.create({
     width: 5,
     height: 5,
     borderRadius: 3,
-    backgroundColor: "#2DD4BF",
+    backgroundColor: Q.accent.cyan,
   },
   calInspectPanel: {
     marginTop: 16,

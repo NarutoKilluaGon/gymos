@@ -11,6 +11,7 @@ import {
 
 import { Card } from "@/components/ds/card";
 import { HOME } from "@/constants/design";
+import { Q, alpha } from "@/constants/quiet";
 import { Spacing, Typography } from "@/constants/theme";
 import type { PlanDay } from "@/types/forge";
 import type { WorkoutSession } from "@/types/gymos";
@@ -167,7 +168,7 @@ export function WorkoutCard({
           accessibilityRole="button"
           accessibilityLabel="Resume workout"
         >
-          <Play size={18} color="#000" fill="#000" />
+          <Play size={18} color={Q.color.bg} fill={Q.color.bg} />
           <Text style={styles.actionButtonText}>Resume workout</Text>
         </Pressable>
       </Card>
@@ -181,7 +182,7 @@ export function WorkoutCard({
       <Card tone="forge" style={styles.card}>
         <View style={styles.headerRow}>
           <View style={styles.eyebrowGroup}>
-            <CheckCircle2 size={16} color="#10b981" />
+            <CheckCircle2 size={16} color={Q.accent.sage} />
             <Text style={styles.eyebrowDone}>WORKOUT COMPLETE</Text>
           </View>
         </View>
@@ -252,7 +253,7 @@ export function WorkoutCard({
         accessibilityRole="button"
         accessibilityLabel="Open workouts"
       >
-        <Dumbbell size={18} color="#000" />
+        <Dumbbell size={18} color={Q.color.bg} />
         <Text style={styles.actionButtonText}>
           {plannedDay ? "Start workout" : "Create a plan"}
         </Text>
@@ -287,13 +288,13 @@ const styles = StyleSheet.create({
     width: 14,
     height: 14,
     borderRadius: 7,
-    backgroundColor: "rgba(245, 158, 11, 0.4)",
+    backgroundColor: alpha(Q.accent.ember, 0.4),
   },
   pipDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: "#f59e0b",
+    backgroundColor: Q.accent.ember,
   },
   eyebrow: {
     color: HOME.mute,
@@ -303,13 +304,13 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.one,
   },
   eyebrowActive: {
-    color: "#f59e0b",
+    color: Q.accent.ember,
     fontSize: Typography.caption,
     letterSpacing: 1.5,
     fontWeight: "700",
   },
   eyebrowDone: {
-    color: "#10b981",
+    color: Q.accent.sage,
     fontSize: Typography.caption,
     letterSpacing: 1.5,
     fontWeight: "700",
@@ -318,12 +319,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 10,
-    backgroundColor: "rgba(245, 158, 11, 0.15)",
+    backgroundColor: alpha(Q.accent.ember, 0.15),
     borderWidth: 1,
-    borderColor: "rgba(245, 158, 11, 0.3)",
+    borderColor: alpha(Q.accent.ember, 0.3),
   },
   liveTagText: {
-    color: "#f59e0b",
+    color: Q.accent.ember,
     fontSize: 10,
     fontWeight: "700",
     letterSpacing: 1,
@@ -351,7 +352,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.three,
   },
   actionButtonText: {
-    color: "#000",
+    color: Q.color.bg,
     fontSize: 15,
     fontWeight: "600",
   },

@@ -12,7 +12,7 @@ import { CalendarSheet } from "@/components/workouts/forge-sheets";
 import { Bar, FCard, Label, Pill, Seg, tap } from "@/components/workouts/forge-ui";
 import { Font } from "@/constants/design";
 import { F, FSerif } from "@/constants/forge-theme";
-import { Q } from "@/constants/quiet";
+import { Q, alpha } from "@/constants/quiet";
 import type { ForgeData } from "@/hooks/use-forge";
 import { useTodayKey } from "@/hooks/use-today-key";
 import { muscleBalance } from "@/services/forge/balance";
@@ -656,7 +656,7 @@ const s = StyleSheet.create({
   barTrack: {
     flex: 1,
     height: 8,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    backgroundColor: alpha(Q.color.ink, 0.08),
     borderRadius: 4,
     overflow: "hidden",
     justifyContent: "center",

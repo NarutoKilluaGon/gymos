@@ -18,6 +18,7 @@ import {
   Spacing,
   Typography,
 } from "@/constants/theme";
+import { Q } from "@/constants/quiet";
 import type { WeightUnit } from "@/storage/repositories/preferences";
 
 type WeightSheetProps = {
@@ -136,7 +137,7 @@ const styles = StyleSheet.create({
 
   backdrop: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: "rgba(0, 0, 0, 0.55)",
+    backgroundColor: Q.color.scrim,
   },
 
   sheet: {

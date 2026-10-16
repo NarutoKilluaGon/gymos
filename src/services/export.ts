@@ -3,6 +3,9 @@ import Constants from "expo-constants";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 
+import { getAllMeals } from "@/storage/repositories/meals";
+import { getAllSessions } from "@/storage/repositories/workout-sessions";
+
 const APP_VERSION = Constants.expoConfig?.version ?? "1.0.0";
 const KEY_PREFIX = "@gymos/";
 const PHOTOS_KEY = "@gymos/progress-photos";
@@ -96,6 +99,70 @@ export async function buildExport(): Promise<ExportBundle> {
   return bundle;
 }
 
+export const LAST_EXPORT_KEY = "@gymos/last-export-at";
+export const DISMISSED_EXPORT_NUDGE_KEY = "@gymos/dismissed-export-nudge-at";
+
+export async function getLastExportDate(): Promise<string | null> {
+  try {
+    return await AsyncStorage.getItem(LAST_EXPORT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export async function recordExportTimestamp(): Promise<void> {
+  try {
+    await AsyncStorage.setItem(LAST_EXPORT_KEY, new Date().toISOString());
+  } catch {
+    // Best-effort
+  }
+}
+
+export async function dismissExportNudge(): Promise<void> {
+  try {
+    await AsyncStorage.setItem(DISMISSED_EXPORT_NUDGE_KEY, new Date().toISOString());
+  } catch {
+    // Best-effort
+  }
+}
+
+export async function shouldShowExportNudge(
+  sessionCount?: number,
+  mealCount?: number,
+): Promise<boolean> {
+  try {
+    let sc = sessionCount;
+    let mc = mealCount;
+    if (sc === undefined) {
+      const sessions = await getAllSessions();
+      sc = sessions.length;
+    }
+    if (mc === undefined) {
+      const meals = await getAllMeals();
+      mc = meals.length;
+    }
+    if (sc < 10 && mc < 20) return false;
+
+    const dismissed = await AsyncStorage.getItem(DISMISSED_EXPORT_NUDGE_KEY);
+    if (dismissed) {
+      const daysSinceDismiss = Math.floor(
+        (Date.now() - new Date(dismissed).getTime()) / 86_400_000,
+      );
+      if (daysSinceDismiss < 14) return false;
+    }
+
+    const lastExport = await getLastExportDate();
+    if (!lastExport) return true;
+
+    const daysSinceExport = Math.floor(
+      (Date.now() - new Date(lastExport).getTime()) / 86_400_000,
+    );
+    return daysSinceExport >= 30;
+  } catch {
+    return false;
+  }
+}
+
 export async function exportToFile(): Promise<string> {
   const bundle = await buildExport();
   const payload = JSON.stringify(bundle, null, 2);
@@ -108,6 +175,8 @@ export async function exportToFile(): Promise<string> {
   const file = new File(Paths.cache, `gymos-export-${stamp}.json`);
   file.create({ overwrite: true });
   file.write(payload);
+
+  await recordExportTimestamp();
 
   return file.uri;
 }
