@@ -20,10 +20,12 @@ import { useWeightUnit } from "@/hooks/use-weight-unit";
 import { applyReminders } from "@/services/notifications";
 import type { ReminderPrefs } from "@/storage/repositories/reminders";
 
+import { useRouter } from "expo-router";
 import { Screen } from "@/components/ds/screen";
 import { ScreenHeader } from "@/components/ds/screen-header";
 
 export default function HubScreen() {
+  const router = useRouter();
   const { unit: weightUnit, toggle: toggleWeightUnit } = useWeightUnit();
   const [modulesOpen, setModulesOpen] = useState(false);
   const [remindersOpen, setRemindersOpen] = useState(false);
@@ -144,7 +146,7 @@ export default function HubScreen() {
             icon={Pill}
             title="Supplements"
             subtitle="What you take daily"
-            onPress={() => setSupplementsOpen(true)}
+            onPress={() => router.push("/supplements")}
           />
 
           <Text style={styles.sectionHeader}>Data & export</Text>

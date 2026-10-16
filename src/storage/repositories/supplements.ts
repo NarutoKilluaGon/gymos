@@ -21,8 +21,10 @@ export type Supplement = {
   enabled: boolean;
   createdAt: Timestamp;
   startedOn?: string;
+  stoppedOn?: string;
   dosage?: string;
   timing?: SupplementTiming;
+  purpose?: string;
 };
 
 export function normalizeSupplement(raw: unknown): Supplement {
@@ -41,7 +43,9 @@ export function normalizeSupplement(raw: unknown): Supplement {
   const createdAt =
     typeof s.createdAt === "string" ? s.createdAt : new Date().toISOString();
   const startedOn = typeof s.startedOn === "string" ? s.startedOn : undefined;
+  const stoppedOn = typeof s.stoppedOn === "string" ? s.stoppedOn : undefined;
   const dosage = typeof s.dosage === "string" ? s.dosage : undefined;
+  const purpose = typeof s.purpose === "string" ? s.purpose : undefined;
   const timing =
     s.timing === "morning" ||
     s.timing === "with-food" ||
@@ -56,7 +60,9 @@ export function normalizeSupplement(raw: unknown): Supplement {
     enabled,
     createdAt,
     ...(startedOn ? { startedOn } : {}),
+    ...(stoppedOn ? { stoppedOn } : {}),
     ...(dosage ? { dosage } : {}),
+    ...(purpose ? { purpose } : {}),
     ...(timing ? { timing } : {}),
   };
 }
@@ -172,4 +178,15 @@ export async function setSupplementEnabled(
       s.id === id ? { ...s, enabled } : s,
     ),
   );
+}
+
+export async function updateSupplement(
+  supplement: Supplement,
+): Promise<void> {
+  const supplements = await getSupplements();
+  const index = supplements.findIndex((s) => s.id === supplement.id);
+  if (index >= 0) {
+    supplements[index] = normalizeSupplement(supplement);
+    await setStorage(SUPPLEMENTS_KEY, supplements);
+  }
 }

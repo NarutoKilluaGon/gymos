@@ -184,7 +184,7 @@ export type EventPayload = {
     previousWeightReductionPct?: number;
   };
   "target.changed": {
-    module: "forge" | "nourish" | "body" | "habits";
+    module: "forge" | "nourish" | "body" | "habits" | "move" | "sleep";
     key: string;
     from: any;
     to: any;

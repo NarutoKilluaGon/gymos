@@ -24,6 +24,10 @@ export async function getSupplementLogsForDate(
   return all[dateKey] ?? {};
 }
 
+export async function getAllSupplementLogs(): Promise<SupplementLogsByDate> {
+  return (await getStorage<SupplementLogsByDate>(SUPPLEMENT_LOGS_KEY)) ?? {};
+}
+
 export async function setSupplementTaken(
   dateKey: string,
   supplementId: string,

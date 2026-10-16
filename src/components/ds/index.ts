@@ -25,3 +25,8 @@ export * from "./stepper";
 export * from "./quiet-tab-bar";
 export * from "./text-link";
 export * from "./composer";
+export * from "./hero-stat";
+export * from "./week-bars";
+export * from "./entry-list";
+export * from "./module-page";
+

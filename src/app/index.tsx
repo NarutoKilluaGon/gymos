@@ -55,11 +55,13 @@ import {
 import { getNourishSettings } from "@/storage/repositories/nourish-settings";
 import {
   deleteSleepSession,
+  getAllSleep,
   getTodaySleep,
   logSleepDuration,
   restoreSleepSession,
 } from "@/storage/repositories/sleep";
 import { getTodaySteps } from "@/storage/repositories/steps";
+import { addDaysToKey, dateKeyFromTimestamp } from "@/utils/date";
 import {
   getEnabledSupplementProgress,
   type SupplementProgress,
@@ -159,6 +161,8 @@ export default function HomeScreen() {
   const [exportSheetOpen, setExportSheetOpen] = useState(false);
   const [steps, setSteps] = useState(0);
   const [sleep, setSleep] = useState<SleepSession[]>([]);
+  const [hasRecentSleep, setHasRecentSleep] = useState(false);
+  const [recentSleepHours, setRecentSleepHours] = useState(0);
   const [streak, setStreak] = useState<Streak>({ days: 0, todayActive: false });
   const [checklistDismissed, setChecklistDismissedState] = useState(false);
 
@@ -196,6 +200,22 @@ export default function HomeScreen() {
         );
         await load(getTodayMeals, setMeals);
         await load(getTodaySleep, setSleep);
+        if (typeof getAllSleep === "function") {
+          await load(getAllSleep, (allSleep) => {
+            if (!Array.isArray(allSleep)) return;
+            const past7Keys = Array.from({ length: 7 }, (_, i) => addDaysToKey(todayKey, -6 + i));
+            const recentSessions = allSleep.filter((s) => {
+              const k = dateKeyFromTimestamp(s.endedAt ?? s.startedAt);
+              return k && past7Keys.includes(k) && Boolean(s.endedAt);
+            });
+            setHasRecentSleep(recentSessions.length > 0);
+            if (recentSessions.length > 0) {
+              const latest = recentSessions[0];
+              const durMs = new Date(latest.endedAt!).getTime() - new Date(latest.startedAt).getTime();
+              setRecentSleepHours(Math.round((durMs / 3_600_000) * 10) / 10);
+            }
+          });
+        }
         await load(getTodaySteps, setSteps);
         await load(getStreak, setStreak);
         await load(getChecklistDismissed, setChecklistDismissedState);
@@ -553,7 +573,7 @@ export default function HomeScreen() {
               target: DAILY_TARGETS.steps,
               color: Q.accent.periwinkle,
             }}
-            onPress={() => router.push("/hub")}
+            onPress={() => router.push("/move")}
           />
 
           {/* Water */}
@@ -574,6 +594,21 @@ export default function HomeScreen() {
             }}
           />
 
+          {/* Sleep (only when user has logged sleep in last 7 days) */}
+          {hasRecentSleep && (
+            <ModuleRow
+              title="Sleep"
+              accent={Q.accent.orchid}
+              subtitle={`${recentSleepHours}h logged`}
+              progress={{
+                value: recentSleepHours,
+                target: 8,
+                color: Q.accent.orchid,
+              }}
+              onPress={() => router.push("/sleep")}
+            />
+          )}
+
           {/* Supplements (if configured) */}
           {supplementProgress.total > 0 && (
             <ModuleRow
@@ -584,13 +619,14 @@ export default function HomeScreen() {
                 label: "Log",
                 variant: "outline",
                 accentColor: Q.accent.brass,
-                onPress: () => setSupplementSheetOpen(true),
+                onPress: () => router.push("/supplements"),
               }}
               progress={{
                 value: supplementProgress.taken,
                 target: supplementProgress.total,
                 color: Q.accent.brass,
               }}
+              onPress={() => router.push("/supplements")}
             />
           )}
         </View>
@@ -605,7 +641,7 @@ export default function HomeScreen() {
             },
             {
               label: "Sleep",
-              onPress: () => setSleepSheetOpen(true),
+              onPress: () => router.push("/sleep"),
             },
             {
               label: "Journal",

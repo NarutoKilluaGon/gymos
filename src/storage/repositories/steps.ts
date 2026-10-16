@@ -40,3 +40,12 @@ export async function addSteps(
   await setTodaySteps(next, source);
   return next;
 }
+
+export async function getStepsForDate(dateKey: string): Promise<number> {
+  const all = (await getStorage<StepsStore>(STEPS_KEY)) ?? {};
+  return all[dateKey] ?? 0;
+}
+
+export async function getAllSteps(): Promise<Record<string, number>> {
+  return (await getStorage<StepsStore>(STEPS_KEY)) ?? {};
+}
