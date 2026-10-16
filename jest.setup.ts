@@ -27,11 +27,17 @@ type Insets = { top: number; right: number; bottom: number; left: number };
 const mockInsets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
 
 jest.mock("react-native-safe-area-context", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const React = require("react");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { View } = require("react-native");
   return {
     SafeAreaProvider: ({ children }: { children: React.ReactNode }) => children,
     SafeAreaConsumer: ({ children }: { children: (insets: Insets) => React.ReactNode }) => children(mockInsets),
     useSafeAreaInsets: () => mockInsets,
     useSafeAreaFrame: () => ({ x: 0, y: 0, width: 390, height: 844 }),
+    SafeAreaView: ({ children, style, ...props }: any) =>
+      React.createElement(View, { style, ...props }, children),
   };
 });
 

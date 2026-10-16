@@ -31,6 +31,8 @@ type ExerciseCardProps = {
   onWeightCommit: (setIndex: number, setId: string, weight: number) => void;
   onRepsCommit: (setIndex: number, setId: string, reps: number) => void;
   onToggleDone: (setIndex: number) => void;
+  progressionSuggestion?: { suggestedWeight: number; unit: string; text: string } | null;
+  onApplyProgression?: (weight: number) => void;
 };
 
 export function ExerciseCard({
@@ -50,6 +52,8 @@ export function ExerciseCard({
   onWeightCommit,
   onRepsCommit,
   onToggleDone,
+  progressionSuggestion,
+  onApplyProgression,
 }: ExerciseCardProps) {
   // Format the "Last" line with shared set group notation:
   // e.g., "Last · 3 × 20 @ 35 kg" or "Last · 35 kg × 20, 30 kg × 12"
@@ -126,6 +130,19 @@ export function ExerciseCard({
       ) : null}
       {exercise.tip ? (
         <Text style={styles.tipText}>{`Tip · ${exercise.tip}`}</Text>
+      ) : null}
+
+      {progressionSuggestion ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={progressionSuggestion.text}
+          onPress={() => onApplyProgression?.(progressionSuggestion.suggestedWeight)}
+          hitSlop={6}
+        >
+          <Text style={styles.progressionSuggestionText}>
+            {progressionSuggestion.text}
+          </Text>
+        </Pressable>
       ) : null}
 
       <View style={styles.divider} />
@@ -402,5 +419,11 @@ const styles = StyleSheet.create({
     marginTop: 4,
     marginBottom: 6,
     paddingLeft: 4,
+  },
+  progressionSuggestionText: {
+    fontFamily: Font.sans,
+    fontSize: 12,
+    color: F.mute,
+    marginTop: 4,
   },
 });

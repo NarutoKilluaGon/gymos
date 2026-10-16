@@ -1,6 +1,6 @@
-import { BarChart3, Bell, BookOpen, FileDown, FolderInput, History, Info, Pill, Scale, SlidersHorizontal, Trophy } from "lucide-react-native";
-import { useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { BarChart3, Bell, BookOpen, FileDown, FolderInput, History, Info, Lock, Pill, Scale, SlidersHorizontal, Trophy } from "lucide-react-native";
+import { useEffect, useState } from "react";
+import { Modal, Pressable, StyleSheet, Switch, Text, View } from "react-native";
 
 import { AboutSheet } from "@/components/hub/about-sheet";
 import { ExportSheet } from "@/components/hub/export-sheet";
@@ -17,6 +17,7 @@ import { Q } from "@/constants/quiet";
 import { useWeightUnit } from "@/hooks/use-weight-unit";
 import { applyReminders } from "@/services/notifications";
 import type { ReminderPrefs } from "@/storage/repositories/reminders";
+import { getPhotoLock, setPhotoLock } from "@/storage/repositories/photo-lock";
 
 import { useRouter } from "expo-router";
 import { Screen } from "@/components/ds/screen";
@@ -35,6 +36,17 @@ export default function HubScreen() {
   const [insightsOpen, setInsightsOpen] = useState(false);
   const [prsOpen, setPrsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [photoLock, setPhotoLockState] = useState(false);
+
+  useEffect(() => {
+    void getPhotoLock().then(setPhotoLockState);
+  }, []);
+
+  const togglePhotoLock = async () => {
+    const next = !photoLock;
+    await setPhotoLock(next);
+    setPhotoLockState(next);
+  };
 
   async function handleRemindersSaved(prefs: ReminderPrefs) {
     try {
@@ -80,6 +92,22 @@ export default function HubScreen() {
             title="Reminders"
             subtitle="Workout, meals, water, streak nudges"
             onPress={() => setRemindersOpen(true)}
+          />
+
+          <View style={styles.divider} />
+
+          <HubSectionRow
+            icon={Lock}
+            title="Lock photos"
+            subtitle="Require biometrics for photo timeline"
+            onPress={togglePhotoLock}
+            trailing={
+              <Switch
+                value={photoLock}
+                onValueChange={togglePhotoLock}
+                trackColor={{ false: Q.color.line, true: Q.accent.brass }}
+              />
+            }
           />
 
           <Text style={styles.sectionHeader}>Activity & history</Text>

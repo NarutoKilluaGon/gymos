@@ -333,8 +333,6 @@ const styles = StyleSheet.create({
     color: GymColors.text.tertiary,
     fontSize: Typography.caption,
     fontWeight: "600",
-    textTransform: "uppercase",
-    letterSpacing: 1,
   },
 
   items: {

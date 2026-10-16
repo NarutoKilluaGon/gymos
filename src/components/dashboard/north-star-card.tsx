@@ -483,6 +483,29 @@ export function NorthStarCard({
                   })}
                 </View>
 
+                <Text style={styles.fieldLabel}>Examples</Text>
+
+                <View style={styles.chipWrap}>
+                  {[
+                    { label: "Waist 23 in", metric: "waist", val: 23 },
+                    { label: "Bench 60 kg", metric: "bench", val: 60 },
+                    { label: "Weight 68 kg", metric: "weight", val: 68 },
+                  ].map((ex) => (
+                    <Pressable
+                      key={ex.label}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Example: ${ex.label}`}
+                      onPress={() => {
+                        setMetric(ex.metric as any);
+                        setTargetValue(String(ex.val));
+                      }}
+                      style={styles.chip}
+                    >
+                      <Text style={styles.chipText}>{ex.label}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+
                 <Text style={styles.fieldLabel}>Metric</Text>
 
                 <View style={styles.chipWrap}>

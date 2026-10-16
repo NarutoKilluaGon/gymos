@@ -28,6 +28,9 @@ export function NorthStarSetupCard({
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [why, setWhy] = useState("");
+  const [metric, setMetric] = useState<string | null>(null);
+  const [targetValue, setTargetValue] = useState("");
+  const [targetUnit, setTargetUnit] = useState("");
   const [saving, setSaving] = useState(false);
 
   async function handleCreate() {
@@ -42,6 +45,9 @@ export function NorthStarSetupCard({
         title: title.trim(),
         why: why.trim(),
         lastChangedAt: new Date().toISOString(),
+        ...(metric ? { metric: metric as any } : {}),
+        ...(targetValue && Number(targetValue) > 0 ? { targetValue: Number(targetValue) } : {}),
+        ...(targetUnit ? { targetUnit } : {}),
       };
 
       await saveNorthStar(northStar);
@@ -113,6 +119,31 @@ export function NorthStarSetupCard({
               This becomes your long-term direction. Keep it a goal you work
               toward deliberately, not something that changes with the day.
             </Text>
+
+            <Text style={styles.inputLabel}>Examples</Text>
+            <View style={styles.examplesRow}>
+              {[
+                { label: "Waist 23 in", title: "Waist 23 in", why: "Feel light and agile", metric: "waist", val: 23, unit: "in" },
+                { label: "Bench 60 kg", title: "Bench 60 kg", why: "Build upper body strength", metric: "bench", val: 60, unit: "kg" },
+                { label: "Weight 68 kg", title: "Weight 68 kg", why: "Reach healthy sustainable weight", metric: "weight", val: 68, unit: "kg" },
+              ].map((ex) => (
+                <Pressable
+                  key={ex.label}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Example: ${ex.label}`}
+                  onPress={() => {
+                    setTitle(ex.title);
+                    setWhy(ex.why);
+                    setMetric(ex.metric);
+                    setTargetValue(String(ex.val));
+                    setTargetUnit(ex.unit);
+                  }}
+                  style={styles.exampleChip}
+                >
+                  <Text style={styles.exampleChipText}>{ex.label}</Text>
+                </Pressable>
+              ))}
+            </View>
 
             <Text style={styles.inputLabel}>What are you working toward?</Text>
 
@@ -288,5 +319,23 @@ const styles = StyleSheet.create({
     color: GymColors.text.primary,
     fontSize: Typography.body,
     fontWeight: "600",
+  },
+  examplesRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginBottom: Spacing.two,
+  },
+  exampleChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: Radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Q.color.line,
+    backgroundColor: GymColors.background.card,
+  },
+  exampleChipText: {
+    color: GymColors.text.secondary,
+    fontSize: Typography.caption,
   },
 });

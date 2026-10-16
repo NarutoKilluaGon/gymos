@@ -1,5 +1,6 @@
 import { Flame } from "lucide-react-native";
-import { StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { STREAK_RULE_EXPLANATION } from "@/services/streak";
 
 import { Card } from "@/components/ds/card";
 import { Font, HOME } from "@/constants/design";
@@ -23,13 +24,18 @@ export function StreakCard({
 
   if (compact) {
     return (
-      <View
-        accessibilityLabel={`Streak: ${streak} days${isNone ? ", none" : isActive ? ", active" : ", at risk"}`}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Streak: ${streak} days${isNone ? ", none" : isActive ? ", active" : ", at risk"}. Tap to explain rule.`}
+        onPress={() => {
+          Alert.alert("Streak rule", STREAK_RULE_EXPLANATION);
+        }}
+        hitSlop={8}
       >
         <Text style={styles.quietStreakText}>
           {streak} day streak
         </Text>
-      </View>
+      </Pressable>
     );
   }
 
@@ -165,7 +171,7 @@ const styles = StyleSheet.create({
   },
   quietStreakText: {
     color: Q.accent.brass,
-    fontFamily: "FunnelSans-Medium",
+    fontFamily: Q.font.sansMedium,
     fontSize: 13,
     fontWeight: "500",
   },

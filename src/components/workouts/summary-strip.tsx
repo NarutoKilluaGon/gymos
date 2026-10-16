@@ -143,8 +143,6 @@ const styles = StyleSheet.create({
     fontFamily: Font.sans,
     fontSize: 12,
     color: F.mute,
-    textTransform: "uppercase",
-    letterSpacing: 1,
   },
   value: {
     fontFamily: Font.sans,

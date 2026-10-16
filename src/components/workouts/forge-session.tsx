@@ -1,5 +1,9 @@
 import { Plus } from "lucide-react-native";
-import { hapticSuccess } from "@/utils/haptics";
+import { hapticLight, hapticSuccess } from "@/utils/haptics";
+import {
+  scheduleRestTimerNotification,
+  cancelRestTimerNotification,
+} from "@/services/notifications";
 import {
   useCallback,
   useEffect,
@@ -18,6 +22,7 @@ import {
 
 import { BottomBar } from "@/components/workouts/bottom-bar";
 import { ExerciseCard } from "@/components/workouts/exercise-card";
+import { getProgressionSuggestion } from "@/services/forge/progression";
 import {
   DraftScope,
   createDraftRegistry,
@@ -179,9 +184,16 @@ export function ForgeSession({
 
   useEffect(() => {
     if (restDone) {
-      void hapticSuccess();
+      void hapticLight();
+      void cancelRestTimerNotification();
     }
   }, [restDone]);
+
+  useEffect(() => {
+    return () => {
+      void cancelRestTimerNotification();
+    };
+  }, []);
 
   const names = useMemo(() => {
     const out: Record<string, string> = {};
@@ -208,10 +220,15 @@ export function ForgeSession({
         return result.session;
       });
 
-      if (startRest && rest > 0) setRestEnd(Date.now() + rest * 1000);
-      else setRestEnd(null);
+      if (startRest && rest > 0) {
+        setRestEnd(Date.now() + rest * 1000);
+        void scheduleRestTimerNotification(rest, Boolean((data.settings as any).restSound));
+      } else {
+        setRestEnd(null);
+        void cancelRestTimerNotification();
+      }
     },
-    [rest, update],
+    [data.settings, rest, update],
   );
 
   const finishing = useRef(false);
@@ -389,6 +406,13 @@ export function ForgeSession({
                   .filter((i) => i >= 0)
               : undefined;
 
+            const progression = getProgressionSuggestion({
+              exercise,
+              sessions: data.sessions,
+              unit,
+              enabled: (data.settings as any)?.progressionSuggestions !== false,
+            });
+
             return (
               <ExerciseCard
                 key={exercise.id}
@@ -399,6 +423,16 @@ export function ForgeSession({
                 isLinkedAbove={linkedAbove}
                 isLinkedBelow={linkedBelow}
                 highlightedSetIndices={highlightedSetIndices}
+                progressionSuggestion={progression}
+                onApplyProgression={(newWeight) => {
+                  update((current) => {
+                    const updatedExercises = [...current.exercises];
+                    const targetEx = { ...updatedExercises[index] };
+                    targetEx.sets = targetEx.sets.map((s) => (s.completed ? s : { ...s, weight: newWeight }));
+                    updatedExercises[index] = targetEx;
+                    return { ...current, exercises: updatedExercises };
+                  });
+                }}
                 onOptionsPress={() => setSheet({ kind: "exerciseMenu", index })}
                 onAddSet={() => update((current) => addSet(current, index, new Date()))}
                 onToggleWarmup={(setIndex) =>
@@ -465,8 +499,18 @@ export function ForgeSession({
           restLeft={restLeft}
           onFinishPress={() => setSheet({ kind: "finish" })}
           onReopenPress={() => reopenSession()}
-          onAddRestSeconds={(seconds) => setRestEnd((val) => (val ?? Date.now()) + seconds * 1000)}
-          onSkipRest={() => setRestEnd(null)}
+          onAddRestSeconds={(seconds) =>
+            setRestEnd((val) => {
+              const next = (val ?? Date.now()) + seconds * 1000;
+              const remaining = Math.max(1, Math.ceil((next - Date.now()) / 1000));
+              void scheduleRestTimerNotification(remaining, Boolean((data.settings as any).restSound));
+              return next;
+            })
+          }
+          onSkipRest={() => {
+            setRestEnd(null);
+            void cancelRestTimerNotification();
+          }}
         />
 
         {/* 5. SHEETS */}

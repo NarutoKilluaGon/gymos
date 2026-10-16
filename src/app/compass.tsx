@@ -2,11 +2,13 @@ import React, { useCallback, useState } from "react";
 import {
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   View,
 } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
+import { authenticatePhotoAccess } from "@/storage/repositories/photo-lock";
 import { Q } from "@/constants/quiet";
 import { dismissFindingAction } from "@/services/compass/state";
 import { getCompassFindings } from "@/services/compass/engine";
@@ -70,6 +72,19 @@ export default function CompassScreen() {
   const handleDismissFinding = async (findingId: string) => {
     await dismissFindingAction(findingId);
     setFindings((prev) => prev.filter((f) => f.id !== findingId));
+  };
+
+  const handleShareWeek = async () => {
+    const findingText = findings[0] ? `\nFinding: ${findings[0].sentence}` : "";
+    const message = `GymOS · Compass (This week)\nSessions: ${periodStats?.sessions.formatted ?? "0"}\nVolume: ${periodStats?.volume.formatted ?? "0"}${findingText}`;
+    try {
+      await Share.share({
+        message,
+        title: "GymOS Week in Review",
+      });
+    } catch {
+      // User cancelled
+    }
   };
 
   // If subviews are active, render them full screen
@@ -195,8 +210,18 @@ export default function CompassScreen() {
     <ScrollView style={styles.root} contentContainerStyle={styles.content}>
       {/* 1. Header */}
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Compass</Text>
-        <Text style={styles.headerSubtitle}>This week</Text>
+        <View>
+          <Text style={styles.headerTitle}>Compass</Text>
+          <Text style={styles.headerSubtitle}>This week</Text>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Share week summary"
+          onPress={handleShareWeek}
+          hitSlop={8}
+        >
+          <Text style={styles.actionText}>Share</Text>
+        </Pressable>
       </View>
 
       {/* 2. Headline */}
@@ -545,7 +570,12 @@ export default function CompassScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Photos: ${progressPhotosOnly.length}`}
-            onPress={() => setPhotoTimelineVisible(true)}
+            onPress={async () => {
+              const ok = await authenticatePhotoAccess();
+              if (ok) {
+                setPhotoTimelineVisible(true);
+              }
+            }}
             style={styles.numberRow}
           >
             <Text style={styles.numberLabel}>Photos</Text>

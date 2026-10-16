@@ -3,6 +3,7 @@ import {
   Droplets,
   Dumbbell,
   Flame,
+  Compass,
   Utensils,
 } from "lucide-react-native";
 import { useEffect, useState } from "react";
@@ -28,6 +29,7 @@ import {
   getReminderPrefs,
   saveReminderPrefs,
   type ReminderPrefs,
+  type ReminderConfig,
 } from "@/storage/repositories/reminders";
 import { showToast } from "@/utils/toast";
 
@@ -65,6 +67,12 @@ const ROWS: {
     name: "Streak",
     description: "Stay consistent daily",
     Icon: Flame,
+  },
+  {
+    kind: "weeklyReview",
+    name: "Weekly review",
+    description: "Sunday evening look back at your progress",
+    Icon: Compass,
   },
 ];
 
@@ -190,7 +198,7 @@ export function RemindersSheet({
     if (!prefs) return;
 
     const anyEnabled = ROWS.some(
-      ({ kind }) => prefs[kind].enabled,
+      ({ kind }) => Boolean(prefs[kind]?.enabled),
     );
 
     if (anyEnabled) {
@@ -240,7 +248,8 @@ export function RemindersSheet({
         style={styles.list}
       >
         {ROWS.map(({ kind, name, description, Icon }) => {
-          const enabled = prefs[kind].enabled;
+          const cfg = prefs[kind];
+          const enabled = Boolean(cfg?.enabled);
 
           return (
             <View
@@ -299,61 +308,63 @@ export function RemindersSheet({
                     unit="h"
                   />
                 ) : (
-                  <View style={styles.timeSteppers}>
-                    <StepperRow
-                      label="Hour"
-                      value={prefs[kind].time.hour}
-                      onChange={(v) =>
-                        setPrefs((current) =>
-                          current
-                            ? {
-                                ...current,
-                                [kind]: {
-                                  ...current[kind],
-                                  time: {
-                                    ...current[kind].time,
-                                    hour: v,
-                                  },
+                  cfg && "time" in cfg ? (
+                    <View style={styles.timeSteppers}>
+                      <StepperRow
+                        label="Hour"
+                        value={cfg.time.hour}
+                        onChange={(v) =>
+                          setPrefs((current) => {
+                            if (!current) return current;
+                            const prev = current[kind] as ReminderConfig | undefined;
+                            return {
+                              ...current,
+                              [kind]: {
+                                ...(prev ?? { enabled: true, time: { hour: 19, minute: 0 } }),
+                                time: {
+                                  ...(prev?.time ?? { hour: 19, minute: 0 }),
+                                  hour: v,
                                 },
-                              }
-                            : current,
-                        )
-                      }
-                      min={0}
-                      max={23}
-                    />
+                              },
+                            };
+                          })
+                        }
+                        min={0}
+                        max={23}
+                      />
 
-                    <StepperRow
-                      label="Minute"
-                      value={prefs[kind].time.minute}
-                      onChange={(v) =>
-                        setPrefs((current) =>
-                          current
-                            ? {
-                                ...current,
-                                [kind]: {
-                                  ...current[kind],
-                                  time: {
-                                    ...current[kind].time,
-                                    minute: v,
-                                  },
+                      <StepperRow
+                        label="Minute"
+                        value={cfg.time.minute}
+                        onChange={(v) =>
+                          setPrefs((current) => {
+                            if (!current) return current;
+                            const prev = current[kind] as ReminderConfig | undefined;
+                            return {
+                              ...current,
+                              [kind]: {
+                                ...(prev ?? { enabled: true, time: { hour: 19, minute: 0 } }),
+                                time: {
+                                  ...(prev?.time ?? { hour: 19, minute: 0 }),
+                                  minute: v,
                                 },
-                              }
-                            : current,
-                        )
-                      }
-                      min={0}
-                      max={55}
-                      step={5}
-                    />
+                              },
+                            };
+                          })
+                        }
+                        min={0}
+                        max={55}
+                        step={5}
+                      />
 
-                    <Text style={styles.previewTime}>
-                      {formatTime(
-                        prefs[kind].time.hour,
-                        prefs[kind].time.minute,
-                      )}
-                    </Text>
-                  </View>
+                      <Text style={styles.previewTime}>
+                        {formatTime(
+                          cfg.time.hour,
+                          cfg.time.minute,
+                        )}
+                      </Text>
+                    </View>
+                  ) : null
                 ))}
             </View>
           );
