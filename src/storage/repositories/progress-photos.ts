@@ -14,23 +14,33 @@ export function normalizeProgressPhoto(raw: unknown): ProgressPhoto | null {
   const p = raw as Record<string, unknown>;
   if (typeof p.id !== "string" || typeof p.uri !== "string") return null;
   const kind =
-    p.kind === "front" || p.kind === "side" || p.kind === "back" || p.kind === "custom"
+    p.kind === "front" || p.kind === "side" || p.kind === "back" || p.kind === "custom" || p.kind === "workout"
       ? (p.kind as PhotoKind)
       : undefined;
   const pose = typeof p.pose === "string" ? p.pose : undefined;
   const sessionId = typeof p.sessionId === "string" ? p.sessionId : undefined;
   const note = typeof p.note === "string" ? p.note : undefined;
-  const date = typeof p.date === "string" ? p.date : getTodayKey();
-  const timestamp = typeof p.timestamp === "string" ? p.timestamp : new Date().toISOString();
+  const date =
+    typeof p.date === "string"
+      ? p.date
+      : typeof p.createdAt === "string"
+        ? p.createdAt.slice(0, 10)
+        : getTodayKey();
+  const timestamp =
+    typeof p.timestamp === "string"
+      ? p.timestamp
+      : typeof p.createdAt === "string"
+        ? p.createdAt
+        : new Date().toISOString();
 
   return {
     id: p.id,
     uri: p.uri,
     date,
     timestamp,
-    ...(note ? { note } : {}),
     ...(kind ? { kind } : {}),
     ...(pose ? { pose } : {}),
+    ...(note ? { note } : {}),
     ...(sessionId ? { sessionId } : {}),
   };
 }

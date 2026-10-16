@@ -43,6 +43,9 @@ import {
 } from "@/components/workouts/forge-ui";
 import { F } from "@/constants/forge-theme";
 import { Q, alpha } from "@/constants/quiet";
+import * as ImagePicker from "expo-image-picker";
+import { addProgressPhoto, deleteProgressPhoto } from "@/storage/repositories/progress-photos";
+import { showToast } from "@/utils/toast";
 import { type MuscleGroup } from "@/data/exercises";
 import { MUSCLES_BY_GROUP } from "@/data/muscles";
 import {
@@ -59,7 +62,7 @@ import {
   type CalendarDaySummary,
   type MonthCell,
 } from "@/services/forge/calendar";
-import { dateFromKey } from "@/utils/date";
+import { dateFromKey, getTodayKey } from "@/utils/date";
 import { dayFor, PLAN_TEMPLATES } from "@/services/forge/plan";
 import { displayName, plural } from "@/utils/format";
 import type { CatalogExercise, LoadType, Plan } from "@/types/forge";
@@ -530,6 +533,8 @@ export function SummarySheet({
   names,
   trimmed,
   formatPr,
+  sessionId,
+  onPhotoAdded,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -540,9 +545,19 @@ export function SummarySheet({
   names: Record<string, string>;
   trimmed: boolean;
   formatPr: (pr: SessionPr) => string;
+  sessionId?: string;
+  onPhotoAdded?: (photoUri: string) => void;
 }) {
   const trophyScale = useRef(new Animated.Value(1)).current;
   const isReduced = useRef(process.env.NODE_ENV === "test");
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [photoId, setPhotoId] = useState<string | null>(null);
+
+  const handleClose = () => {
+    setPhotoUri(null);
+    setPhotoId(null);
+    onClose();
+  };
 
   useEffect(() => {
     if (process.env.NODE_ENV === "test") return;
@@ -578,12 +593,52 @@ export function SummarySheet({
     ]).start();
   }, [visible, trophyScale]);
 
+  const handleAddPhoto = async () => {
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        showToast("Photo library access needed");
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsEditing: true,
+        quality: 0.8,
+      });
+      if (!result.canceled && result.assets?.[0]?.uri) {
+        const uri = result.assets[0].uri;
+        if (sessionId) {
+          const photo = await addProgressPhoto({
+            uri,
+            kind: "workout",
+            sessionId,
+            date: getTodayKey(),
+          });
+          setPhotoId(photo.id);
+        }
+        setPhotoUri(uri);
+        if (onPhotoAdded) onPhotoAdded(uri);
+        showToast("Photo attached", "success");
+      }
+    } catch {
+      showToast("Couldn't add photo");
+    }
+  };
+
+  const handleRemovePhoto = async () => {
+    if (photoId) {
+      await deleteProgressPhoto(photoId).catch(() => {});
+    }
+    setPhotoUri(null);
+    setPhotoId(null);
+  };
+
   return (
     <Sheet
       visible={visible}
-      onClose={onClose}
+      onClose={handleClose}
       title="Workout done"
-      footer={<Button label="Finish" onPress={onClose} />}
+      footer={<Button label="Finish" onPress={handleClose} />}
     >
       <View style={s.summaryStatsList}>
         <View style={s.summaryStatRow}>
@@ -623,6 +678,36 @@ export function SummarySheet({
           ))}
         </View>
       ) : null}
+      <View style={{ marginTop: 16, alignItems: "center" }}>
+        {photoUri ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <Text style={{ fontFamily: Q.font.sansMedium, fontSize: 13, color: Q.color.ink }}>
+              Photo added
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Remove photo"
+              onPress={handleRemovePhoto}
+              hitSlop={8}
+            >
+              <Text style={{ fontFamily: Q.font.sansRegular, fontSize: 13, color: Q.color.mute }}>
+                Remove
+              </Text>
+            </Pressable>
+          </View>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Add a photo"
+            onPress={handleAddPhoto}
+            hitSlop={12}
+          >
+            <Text style={{ fontFamily: Q.font.sansRegular, fontSize: 13, color: Q.color.mute }}>
+              Add a photo
+            </Text>
+          </Pressable>
+        )}
+      </View>
     </Sheet>
   );
 }

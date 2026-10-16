@@ -384,7 +384,7 @@ export type PersonalRecord = {
   timestamp: Timestamp;
 };
 
-export type PhotoKind = "front" | "side" | "back" | "custom";
+export type PhotoKind = "front" | "side" | "back" | "custom" | "workout";
 
 export type ProgressPhoto = {
   id: ID;

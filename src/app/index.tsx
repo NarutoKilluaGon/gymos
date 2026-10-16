@@ -27,7 +27,7 @@ import { CardioSheet } from "@/components/nutrition/more-sheets";
 import { ExportSheet } from "@/components/hub/export-sheet";
 import { JournalSheet } from "@/components/quick-add/journal-sheet";
 import { SleepSheet, type SleepInput } from "@/components/quick-add/sleep-sheet";
-import { WeightSheet } from "@/components/quick-add/weight-sheet";
+import { BodySheet } from "@/components/quick-add/body-sheet";
 import { Q } from "@/constants/quiet";
 import { DAILY_TARGETS } from "@/constants/targets";
 import { shouldShowExportNudge } from "@/services/export";
@@ -154,7 +154,7 @@ export default function HomeScreen() {
   const [supplementSheetOpen, setSupplementSheetOpen] = useState(false);
   const [cardioSheetOpen, setCardioSheetOpen] = useState(false);
   const [journalSheetOpen, setJournalSheetOpen] = useState(false);
-  const [weightSheetOpen, setWeightSheetOpen] = useState(false);
+  const [bodySheetOpen, setBodySheetOpen] = useState(false);
   const [sleepSheetOpen, setSleepSheetOpen] = useState(false);
   const [setupNorthStarOpen, setSetupNorthStarOpen] = useState(false);
   const [showExportNudge, setShowExportNudge] = useState(false);
@@ -272,7 +272,7 @@ export default function HomeScreen() {
   async function handleWeightAdd(weight: number) {
     try {
       await addMeasurement("weight", weight, weightUnit);
-      setWeightSheetOpen(false);
+      setBodySheetOpen(false);
       showToast("Weight logged", "success");
     } catch {
       showToast("Couldn't save weight");
@@ -636,8 +636,8 @@ export default function HomeScreen() {
           style={styles.actionLinksBar}
           items={[
             {
-              label: "Weigh in",
-              onPress: () => setWeightSheetOpen(true),
+              label: "Body",
+              onPress: () => setBodySheetOpen(true),
             },
             {
               label: "Sleep",
@@ -702,11 +702,13 @@ export default function HomeScreen() {
       </ScrollView>
 
       {/* Sheets & Modals */}
-      <WeightSheet
-        visible={weightSheetOpen}
-        unit={weightUnit}
-        onClose={() => setWeightSheetOpen(false)}
-        onSave={handleWeightAdd}
+      <BodySheet
+        visible={bodySheetOpen}
+        weightUnit={weightUnit}
+        onClose={() => setBodySheetOpen(false)}
+        onWeightSaved={(w) => {
+          handleWeightAdd(w);
+        }}
       />
 
       <SleepSheet

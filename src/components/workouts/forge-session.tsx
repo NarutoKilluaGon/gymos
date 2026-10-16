@@ -699,6 +699,7 @@ export function ForgeSession({
           names={names}
           trimmed={summary?.trimmed ?? false}
           formatPr={(pr) => `${round1(pr.weight)} ${pr.unit}×${pr.reps}`}
+          sessionId={session.id}
         />
       </Screen>
     </DraftScope>

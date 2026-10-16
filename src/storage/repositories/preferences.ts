@@ -82,3 +82,53 @@ export async function setStepTarget(target: number): Promise<void> {
     });
   }
 }
+
+const LENGTH_UNIT_KEY = "@gymos/length-unit";
+export type LengthUnit = "in" | "cm";
+
+export async function getLengthUnit(): Promise<LengthUnit> {
+  try {
+    const value = await AsyncStorage.getItem(LENGTH_UNIT_KEY);
+    if (value === "cm") return "cm";
+    return "in";
+  } catch {
+    return "in";
+  }
+}
+
+export async function setLengthUnit(unit: LengthUnit): Promise<void> {
+  await AsyncStorage.setItem(LENGTH_UNIT_KEY, unit);
+}
+
+const LAST_PART_KEY = "@gymos/last-measurement-part";
+const LAST_SIDE_KEY = "@gymos/last-measurement-side";
+
+export async function getLastMeasurementPart(): Promise<string> {
+  try {
+    const val = await AsyncStorage.getItem(LAST_PART_KEY);
+    if (val && ["biceps", "waist", "chest", "thigh"].includes(val)) {
+      return val;
+    }
+    return "biceps";
+  } catch {
+    return "biceps";
+  }
+}
+
+export async function setLastMeasurementPart(part: string): Promise<void> {
+  await AsyncStorage.setItem(LAST_PART_KEY, part);
+}
+
+export async function getLastMeasurementSide(): Promise<"left" | "right"> {
+  try {
+    const val = await AsyncStorage.getItem(LAST_SIDE_KEY);
+    if (val === "left" || val === "right") return val;
+    return "right";
+  } catch {
+    return "right";
+  }
+}
+
+export async function setLastMeasurementSide(side: "left" | "right"): Promise<void> {
+  await AsyncStorage.setItem(LAST_SIDE_KEY, side);
+}

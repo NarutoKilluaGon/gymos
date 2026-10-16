@@ -60,7 +60,37 @@ async function collectPhotoFiles(
   return files;
 }
 
-export async function buildExport(): Promise<ExportBundle> {
+export async function estimatePhotosExportSize(): Promise<{ count: number; bytes: number; formatted: string }> {
+  try {
+    const raw = await AsyncStorage.getItem(PHOTOS_KEY);
+    if (!raw) return { count: 0, bytes: 0, formatted: "0 KB" };
+    const photos = JSON.parse(raw);
+    if (!Array.isArray(photos)) return { count: 0, bytes: 0, formatted: "0 KB" };
+    let bytes = 0;
+    let count = 0;
+    for (const p of photos) {
+      if (p && typeof p.uri === "string") {
+        try {
+          const file = new File(p.uri);
+          if (file.exists) {
+            bytes += file.size ?? 0;
+            count++;
+          }
+        } catch {
+          // Ignore
+        }
+      }
+    }
+    const mb = bytes / (1024 * 1024);
+    const formatted = mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`;
+    return { count, bytes, formatted };
+  } catch {
+    return { count: 0, bytes: 0, formatted: "0 KB" };
+  }
+}
+
+export async function buildExport(options?: { includePhotos?: boolean }): Promise<ExportBundle> {
+  const includePhotos = options?.includePhotos ?? false;
   const keys = (await AsyncStorage.getAllKeys()).filter(
     (key) => key.startsWith(KEY_PREFIX),
   );
@@ -80,7 +110,7 @@ export async function buildExport(): Promise<ExportBundle> {
     }
   }
 
-  const files = await collectPhotoFiles(data[PHOTOS_KEY]);
+  const files = includePhotos ? await collectPhotoFiles(data[PHOTOS_KEY]) : {};
 
   const bundle: ExportBundle = {
     app: "gymos",
@@ -163,8 +193,8 @@ export async function shouldShowExportNudge(
   }
 }
 
-export async function exportToFile(): Promise<string> {
-  const bundle = await buildExport();
+export async function exportToFile(options?: { includePhotos?: boolean }): Promise<string> {
+  const bundle = await buildExport(options);
   const payload = JSON.stringify(bundle, null, 2);
 
   const stamp = new Date()
@@ -181,8 +211,8 @@ export async function exportToFile(): Promise<string> {
   return file.uri;
 }
 
-export async function shareExport(): Promise<void> {
-  const uri = await exportToFile();
+export async function shareExport(options?: { includePhotos?: boolean }): Promise<void> {
+  const uri = await exportToFile(options);
 
   if (!(await Sharing.isAvailableAsync())) {
     throw new Error("Sharing not available");

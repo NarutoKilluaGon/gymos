@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Button } from "@/components/ds/button";
 import { Sheet } from "@/components/ds/sheet";
 import { Q } from "@/constants/quiet";
-import { getLastExportDate, shareExport } from "@/services/export";
+import { estimatePhotosExportSize, getLastExportDate, shareExport } from "@/services/export";
 import { showToast } from "@/utils/toast";
 
 type ExportSheetProps = {
@@ -15,10 +15,19 @@ type ExportSheetProps = {
 export function ExportSheet({ visible, onClose }: ExportSheetProps) {
   const [exporting, setExporting] = useState(false);
   const [lastExport, setLastExport] = useState<string | null>(null);
+  const [includePhotos, setIncludePhotos] = useState(false);
+  const [photoSize, setPhotoSize] = useState<string | null>(null);
 
   useEffect(() => {
     if (visible) {
       void getLastExportDate().then(setLastExport);
+      void estimatePhotosExportSize().then((res) => {
+        if (res.count > 0) {
+          setPhotoSize(res.formatted);
+        } else {
+          setPhotoSize(null);
+        }
+      });
     }
   }, [visible]);
 
@@ -27,7 +36,7 @@ export function ExportSheet({ visible, onClose }: ExportSheetProps) {
 
     setExporting(true);
     try {
-      await shareExport();
+      await shareExport({ includePhotos });
       showToast("Data exported", "success");
       const updated = await getLastExportDate();
       setLastExport(updated);
@@ -56,6 +65,22 @@ export function ExportSheet({ visible, onClose }: ExportSheetProps) {
         <View style={styles.metaRow}>
           <Text style={styles.metaLabel}>Backup status</Text>
           <Text style={styles.metaValue}>{lastExportText}</Text>
+        </View>
+
+        <View style={styles.metaRow}>
+          <Text style={styles.metaLabel}>Include photos</Text>
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityState={{ checked: includePhotos }}
+            accessibilityLabel="Include photos in export"
+            onPress={() => setIncludePhotos((prev) => !prev)}
+            hitSlop={8}
+          >
+            <Text style={[styles.toggleText, includePhotos && styles.toggleTextActive]}>
+              {includePhotos ? "Included" : "Excluded"}
+              {photoSize ? ` · ${photoSize}` : ""}
+            </Text>
+          </Pressable>
         </View>
 
         <View style={styles.actionWrap}>
@@ -107,5 +132,15 @@ const styles = StyleSheet.create({
   },
   exportBtn: {
     width: "100%",
+  },
+  toggleText: {
+    fontFamily: Q.font.sansRegular,
+    fontSize: 13,
+    color: Q.color.mute,
+  },
+  toggleTextActive: {
+    fontFamily: Q.font.sansMedium,
+    color: Q.color.ink,
+    fontWeight: "500",
   },
 });
