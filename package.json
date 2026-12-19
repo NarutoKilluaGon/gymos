@@ -53,7 +53,7 @@
     "web": "expo start --web",
     "lint": "expo lint && node ./scripts/lint-quiet.js",
     "lint:quiet": "node ./scripts/lint-quiet.js",
-    "test": "jest --runInBand",
+    "test": "jest --runInBand --forceExit",
     "typecheck": "tsc --noEmit",
     "build:preview": "eas build --profile preview",
     "build:prod": "eas build --profile production"

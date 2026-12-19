@@ -25,6 +25,15 @@ describe("L · Quiet Tokens", () => {
     expect(Q.accent.red).toBe("#E5534B");
   });
 
+  test("Nourish macro colours are sage alphas, not grey", () => {
+    expect(N.protein).toBe(Q.accent.sage);
+    expect(N.carbs).toContain("rgba(");
+    expect(N.fat).toContain("rgba(");
+    expect(N.carbs).not.toBe(Q.color.mute);
+    expect(N.fat).not.toBe(Q.color.lineStrong);
+    expect(N.carbs).not.toBe(N.fat);
+  });
+
   test("radii match quiet scale", () => {
     expect(Q.radius.none).toBe(0);
     expect(Q.radius.sm).toBe(4);

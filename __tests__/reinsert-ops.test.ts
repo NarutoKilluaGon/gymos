@@ -41,6 +41,7 @@ import {
 import {
   deleteSleepSession,
   getTodaySleep,
+  getAllSleep,
   logSleepDuration,
   restoreSleepSession,
 } from "@/storage/repositories/sleep";
@@ -220,24 +221,25 @@ describe("Repository restore ops", () => {
   });
 
   it("restoreSleepSession restores a deleted sleep session", async () => {
-    await logSleepDuration(7, 30);
-    const sleepSessions = await getTodaySleep();
+    await logSleepDuration(7, 30, "2026-10-01");
+    const sleepSessions = await getAllSleep();
     expect(sleepSessions.length).toBeGreaterThan(0);
     const sessionToRestore = sleepSessions[0];
 
     await deleteSleepSession(sessionToRestore.id);
-    let currentSleep = await getTodaySleep();
-    expect(currentSleep.some((s) => s.id === sessionToRestore.id)).toBe(false);
+    const after = await getAllSleep();
+    expect(after.some((s) => s.id === sessionToRestore.id)).toBe(false);
 
     await restoreSleepSession(sessionToRestore);
-    currentSleep = await getTodaySleep();
-    expect(currentSleep.some((s) => s.id === sessionToRestore.id)).toBe(true);
+    const restored = await getAllSleep();
+    expect(restored.some((s) => s.id === sessionToRestore.id)).toBe(true);
   });
 
   it("restoreSupplement restores a deleted supplement", async () => {
-    const created = await addSupplement("Creatine Monohydrate");
-    expect(created).not.toBeNull();
-    if (!created) return;
+    const added = await addSupplement("Creatine Monohydrate");
+    expect(added.ok).toBe(true);
+    if (!added.ok) return;
+    const created = added.supplement;
 
     await removeSupplement(created.id);
     let list = await getSupplements();

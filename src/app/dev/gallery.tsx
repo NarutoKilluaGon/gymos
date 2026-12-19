@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { View, Text, StyleSheet, ScrollView } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { Redirect, useRouter } from "expo-router";
 import { Q } from "../../constants/quiet";
 import { Card } from "../../components/ds/card";
 import { Field } from "../../components/ds/field";
@@ -30,6 +30,12 @@ export default function DevGalleryScreen() {
   const [fieldValue, setFieldValue] = useState("Example input text");
   const [stepperValue, setStepperValue] = useState(60);
   const [chipSelected, setChipSelected] = useState(true);
+
+  // Expo Router registers every file under `app/`, so without this guard the
+  // design-system gallery ships as a reachable route in release builds.
+  if (!__DEV__) {
+    return <Redirect href="/" />;
+  }
 
   return (
     <SafeAreaView style={styles.safe}>

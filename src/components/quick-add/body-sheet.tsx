@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Modal,
@@ -11,9 +11,10 @@ import {
   View,
 } from "react-native";
 import { Camera, Image as ImageIcon, X } from "lucide-react-native";
+import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { Q } from "@/constants/quiet";
-import { addMeasurement } from "@/storage/repositories/measurements";
+import { recordMeasurement } from "@/storage/repositories/measurements";
 import { addProgressPhoto } from "@/storage/repositories/progress-photos";
 import {
   getLengthUnit,
@@ -25,7 +26,7 @@ import {
   type WeightUnit,
 } from "@/storage/repositories/preferences";
 import type { MeasurementSide, MeasurementType, PhotoKind } from "@/types/gymos";
-import { getTodayKey } from "@/utils/date";
+import { addDaysToKey, getTodayKey } from "@/utils/date";
 import { hapticMedium } from "@/utils/haptics";
 import { showToast } from "@/utils/toast";
 
@@ -40,6 +41,20 @@ export type BodySheetProps = {
   onMeasurementSaved?: () => void;
   onPhotoSaved?: () => void;
 };
+
+/** "Today" / "Yesterday" / a short date, for the backdating row. */
+function dateLabelForKey(key: string | null): string {
+  if (!key) return "Today";
+
+  const today = getTodayKey();
+  if (key === today) return "Today";
+  if (key === addDaysToKey(today, -1)) return "Yesterday";
+
+  return new Date(`${key}T12:00:00`).toLocaleDateString("en-US", {
+    day: "numeric",
+    month: "short",
+  });
+}
 
 const MEASUREMENT_PARTS: { id: MeasurementType; label: string; hasSides: boolean }[] = [
   { id: "biceps", label: "Biceps", hasSides: true },
@@ -80,6 +95,10 @@ export function BodySheet({
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [pose, setPose] = useState<string>("front");
   const [photoNote, setPhotoNote] = useState("");
+  const [savingPhoto, setSavingPhoto] = useState(false);
+  // Synchronous guard: two taps in one frame both see `savingPhoto` as false
+  // (state has not re-rendered yet), so the in-flight check needs a ref.
+  const savingPhotoRef = useRef(false);
 
   // Load user preferences
   useEffect(() => {
@@ -116,14 +135,16 @@ export function BodySheet({
 
     hapticMedium();
     try {
-      await addMeasurement({
+      // One writer, one weighing: `recordMeasurement` replaces today's
+      // weight so a second weigh-in on the same day supersedes the first
+      // instead of stacking a duplicate reading.
+      await recordMeasurement({
         type: "weight",
         value: num,
         unit: weightUnit,
         date: customDate ?? getTodayKey(),
       });
       showToast("Weight logged", "success");
-      if (onWeightSaved) onWeightSaved(num);
       resetAndClose();
     } catch {
       showToast("Couldn't save weight");
@@ -143,7 +164,7 @@ export function BodySheet({
 
     hapticMedium();
     try {
-      await addMeasurement({
+      await recordMeasurement({
         type: part,
         value: num,
         unit: lengthUnit,
@@ -200,6 +221,10 @@ export function BodySheet({
   };
 
   const handleSavePhoto = async () => {
+    // A second tap while the copy is in flight would write a second record
+    // and a second file for one photo.
+    if (savingPhotoRef.current) return;
+
     if (!photoUri) {
       showToast("Please select or take a photo first");
       return;
@@ -209,6 +234,8 @@ export function BodySheet({
     const kind: PhotoKind = selectedPose?.kind ?? "custom";
 
     hapticMedium();
+    savingPhotoRef.current = true;
+    setSavingPhoto(true);
     try {
       await addProgressPhoto({
         uri: photoUri,
@@ -222,6 +249,9 @@ export function BodySheet({
       resetAndClose();
     } catch {
       showToast("Couldn't save photo");
+    } finally {
+      savingPhotoRef.current = false;
+      setSavingPhoto(false);
     }
   };
 
@@ -306,6 +336,49 @@ export function BodySheet({
                 Photo
               </Text>
             </Pressable>
+          </View>
+
+          {/* Backdating applies to all three tabs. Null means today. */}
+          <View style={styles.dateRow}>
+            <Text style={styles.fieldLabel}>Date</Text>
+            <View style={styles.dateControls}>
+              <Pressable
+                onPress={() =>
+                  setCustomDate(
+                    addDaysToKey(customDate ?? getTodayKey(), -1),
+                  )
+                }
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Previous day"
+                style={styles.dateStep}
+              >
+                <Text style={styles.dateStepText}>‹</Text>
+              </Pressable>
+
+              <Text style={styles.dateValue}>{dateLabelForKey(customDate)}</Text>
+
+              <Pressable
+                onPress={() => {
+                  const next = addDaysToKey(
+                    customDate ?? getTodayKey(),
+                    1,
+                  );
+                  setCustomDate(next === getTodayKey() ? null : next);
+                }}
+                disabled={customDate === null}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Next day"
+                accessibilityState={{ disabled: customDate === null }}
+                style={[
+                  styles.dateStep,
+                  customDate === null && styles.dateStepDisabled,
+                ]}
+              >
+                <Text style={styles.dateStepText}>›</Text>
+              </Pressable>
+            </View>
           </View>
 
           <ScrollView
@@ -499,9 +572,39 @@ export function BodySheet({
                 </View>
 
                 {photoUri ? (
-                  <Text style={styles.photoSelectedText}>
-                    Photo selected ✓
-                  </Text>
+                  <View style={styles.previewBlock}>
+                    <Image
+                      source={{ uri: photoUri }}
+                      style={styles.previewImage}
+                      contentFit="cover"
+                      accessibilityLabel="Selected photo preview"
+                      testID="photo-preview"
+                    />
+
+                    <View style={styles.previewActions}>
+                      <Pressable
+                        onPress={() => handlePickPhoto(true)}
+                        hitSlop={8}
+                        accessibilityRole="button"
+                        accessibilityLabel="Retake photo"
+                      >
+                        <Text style={styles.previewActionText}>Retake</Text>
+                      </Pressable>
+
+                      <Pressable
+                        onPress={() => setPhotoUri(null)}
+                        hitSlop={8}
+                        accessibilityRole="button"
+                        accessibilityLabel="Remove selected photo"
+                      >
+                        <Text style={styles.previewActionText}>Remove</Text>
+                      </Pressable>
+                    </View>
+
+                    <Text style={styles.previewHint}>
+                      Nothing is saved until you tap Save.
+                    </Text>
+                  </View>
                 ) : null}
 
                 {/* Optional Note */}
@@ -520,11 +623,14 @@ export function BodySheet({
                 {/* Save Button */}
                 <Pressable
                   onPress={handleSavePhoto}
-                  style={styles.primaryButton}
+                  disabled={savingPhoto}
+                  style={[styles.primaryButton, savingPhoto && styles.primaryButtonDisabled]}
                   accessibilityRole="button"
                   accessibilityLabel="Save photo"
                 >
-                  <Text style={styles.primaryButtonText}>Save</Text>
+                  <Text style={styles.primaryButtonText}>
+                    {savingPhoto ? "Saving…" : "Save"}
+                  </Text>
                 </Pressable>
               </View>
             )}
@@ -565,6 +671,38 @@ const styles = StyleSheet.create({
     fontFamily: Q.font.displaySemiBold,
     fontSize: 20,
     color: Q.color.ink,
+  },
+  dateRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 8,
+  },
+  dateControls: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  dateStep: {
+    width: 36,
+    height: 36,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dateStepDisabled: {
+    opacity: 0.3,
+  },
+  dateStepText: {
+    fontFamily: Q.font.sansMedium,
+    fontSize: 20,
+    color: Q.color.ink,
+  },
+  dateValue: {
+    fontFamily: Q.font.sansMedium,
+    fontSize: 14,
+    color: Q.color.ink,
+    minWidth: 70,
+    textAlign: "center",
   },
   tabsRow: {
     flexDirection: "row",
@@ -697,10 +835,34 @@ const styles = StyleSheet.create({
     fontFamily: Q.font.sansMedium,
     color: Q.color.ink,
   },
-  photoSelectedText: {
+  previewBlock: {
+    marginTop: 4,
+    gap: 8,
+  },
+  previewImage: {
+    width: "100%",
+    aspectRatio: 3 / 4,
+    borderRadius: 14,
+    backgroundColor: Q.color.surface2,
+  },
+  previewActions: {
+    flexDirection: "row",
+    gap: 20,
+    minHeight: 44,
+    alignItems: "center",
+  },
+  previewActionText: {
+    fontSize: 14,
+    fontFamily: Q.font.sansMedium,
+    color: Q.color.ink,
+  },
+  previewHint: {
     fontSize: 13,
     fontFamily: Q.font.sansRegular,
-    color: Q.accent.sage,
+    color: Q.color.mute,
+  },
+  primaryButtonDisabled: {
+    opacity: 0.5,
   },
   primaryButton: {
     height: 56,

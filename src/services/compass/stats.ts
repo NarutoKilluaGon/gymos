@@ -1,4 +1,5 @@
 import { sessionVolumeKg, fromKg } from "@/services/forge/load";
+import { addDaysToKey } from "@/utils/date";
 import { formatNumber } from "@/utils/format";
 import type { CompassDataContext, CompassPeriod, CompassPeriodStats, CompassMetricDiff } from "./types";
 
@@ -15,17 +16,14 @@ export function computeCompassStats(
   ctx: CompassDataContext,
   period: CompassPeriod,
 ): CompassPeriodStats {
-  const nowMs = new Date(ctx.today).getTime();
-  const dayMs = 86_400_000;
   const isAll = period === "all";
-  const days = period === "7d" ? 7 : period === "30d" ? 30 : 365;
+  const days = period === "7d" ? 7 : period === "30d" ? 30 : period === "90d" ? 90 : 365;
 
-  // Window bounds
-  const currentStartMs = isAll ? 0 : nowMs - (days - 1) * dayMs;
-  const previousStartMs = isAll ? 0 : currentStartMs - days * dayMs;
-
-  const currentCutoffStr = new Date(currentStartMs).toISOString().slice(0, 10);
-  const previousCutoffStr = new Date(previousStartMs).toISOString().slice(0, 10);
+  // Window bounds in local date keys. These used to be UTC (via
+  // toISOString) while every stored day key is local, so users away from
+  // UTC saw the window start a day off.
+  const currentCutoffStr = isAll ? "" : addDaysToKey(ctx.today, -(days - 1));
+  const previousCutoffStr = isAll ? "" : addDaysToKey(ctx.today, -(days * 2 - 1));
 
   // 1. Sessions & Volume & Gym time
   const currentSessions = ctx.sessions.filter((s) => {
@@ -148,7 +146,8 @@ export function computeCompassStats(
   const curAvgSteps = curStepsDays > 0 ? Math.round(curStepsSum / curStepsDays) : 0;
   const prevAvgSteps = prevStepsDays > 0 ? Math.round(prevStepsSum / prevStepsDays) : 0;
 
-  const periodLabel = period === "7d" ? "7D" : period === "30d" ? "30D" : "All";
+  const periodLabel =
+    period === "7d" ? "7D" : period === "30d" ? "30D" : period === "90d" ? "90D" : "All";
 
   const formatHoursMin = (ms: number) => {
     const totalMin = Math.round(ms / 60_000);
@@ -206,6 +205,23 @@ export function computeCompassStats(
     diffText: isAll ? "All time" : formatDiff(curDaysOnTarget, prevDaysOnTarget, periodLabel, true, "d"),
   };
 
+  // Adherence is a share of the days that were logged, so it reports the
+  // sample size it was computed from and never treats an unlogged day as
+  // a miss. The screen hides this row below 7 logged days.
+  const curAdherencePct =
+    curProteinDays > 0 ? Math.round((curDaysOnTarget / curProteinDays) * 100) : 0;
+  const prevAdherencePct =
+    prevProteinDays > 0 ? Math.round((prevDaysOnTarget / prevProteinDays) * 100) : 0;
+
+  const calorieAdherenceDiff: CompassMetricDiff = {
+    value: curAdherencePct,
+    formatted: `${curAdherencePct}%`,
+    diffText: isAll
+      ? `${curDaysOnTarget} of ${curProteinDays} logged days within 10% of ${ctx.calorieTarget} kcal`
+      : formatDiff(curAdherencePct, prevAdherencePct, periodLabel, true, "%"),
+    n: curProteinDays,
+  };
+
   return {
     sessions: sessionsDiff,
     volume: volumeDiff,
@@ -215,5 +231,6 @@ export function computeCompassStats(
     avgSleep: sleepDiff,
     avgSteps: stepsDiff,
     daysOnTarget: onTargetDiff,
+    calorieAdherence: calorieAdherenceDiff,
   };
 }

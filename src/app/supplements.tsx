@@ -23,11 +23,17 @@ import {
   updateSupplement,
 } from "@/storage/repositories/supplements";
 import {
+  computeSupplementAdherence,
+  doseStateOf,
   getAllSupplementLogs,
   getSupplementLogsForDate,
-  setSupplementTaken,
+  setSupplementDose,
+  type SupplementDayLogs,
+  type SupplementDoseState,
 } from "@/storage/repositories/supplement-logs";
 import { addDaysToKey, getTodayKey } from "@/utils/date";
+import { useTodayKey } from "@/hooks/use-today-key";
+import { showToast } from "@/utils/toast";
 
 const TIMING_OPTIONS: { id: SupplementTiming; label: string }[] = [
   { id: "morning", label: "Morning" },
@@ -45,9 +51,11 @@ function formatSinceDate(isoOrKey: string): string {
 export default function SupplementsScreen() {
   const router = useRouter();
   const [supplements, setSupplements] = useState<Supplement[]>([]);
-  const [todayLogs, setTodayLogs] = useState<Record<string, boolean>>({});
-  const [allLogs, setAllLogs] = useState<Record<string, Record<string, boolean>>>({});
+  const [todayLogs, setTodayLogs] = useState<SupplementDayLogs>({});
+  const [allLogs, setAllLogs] = useState<Record<string, SupplementDayLogs>>({});
   const [selectedSupp, setSelectedSupp] = useState<Supplement | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
   // Add modal state
   const [showAddModal, setShowAddModal] = useState(false);
@@ -63,15 +71,23 @@ export default function SupplementsScreen() {
   const [editPurpose, setEditPurpose] = useState("");
 
   const loadData = useCallback(async () => {
-    const today = getTodayKey();
-    const [all, logs, hist] = await Promise.all([
-      getSupplements(),
-      getSupplementLogsForDate(today),
-      getAllSupplementLogs(),
-    ]);
-    setSupplements(all);
-    setTodayLogs(logs);
-    setAllLogs(hist);
+    const day = getTodayKey();
+
+    try {
+      const [all, logs, hist] = await Promise.all([
+        getSupplements(),
+        getSupplementLogsForDate(day),
+        getAllSupplementLogs(),
+      ]);
+      setSupplements(all);
+      setTodayLogs(logs);
+      setAllLogs(hist);
+      setLoadError(false);
+    } catch {
+      setLoadError(true);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useFocusEffect(
@@ -80,29 +96,101 @@ export default function SupplementsScreen() {
     }, [loadData]),
   );
 
-  const today = getTodayKey();
+  // `today` is read at render time, so while the app is open past
+  // midnight the stack and the dose ticks land in the wrong day and
+  // then the reloaded values drop the tick (the audit B7).
+  const today = useTodayKey();
   const enabledSupps = supplements.filter((s) => s.enabled && !s.stoppedOn);
-  const takenCount = enabledSupps.filter((s) => todayLogs[s.id] === true).length;
+  const takenCount = enabledSupps.filter(
+    (s) => doseStateOf(todayLogs[s.id]) === "taken",
+  ).length;
+  const skippedCount = enabledSupps.filter(
+    (s) => doseStateOf(todayLogs[s.id]) === "skipped",
+  ).length;
   const totalCount = enabledSupps.length;
 
-  const handleToggleTaken = async (suppId: string) => {
-    const nextState = !todayLogs[suppId];
-    setTodayLogs((prev) => ({ ...prev, [suppId]: nextState }));
-    await setSupplementTaken(today, suppId, nextState);
-    await loadData();
+  const handleSetDose = async (
+    suppId: string,
+    nextState: SupplementDoseState,
+  ) => {
+    const previous = todayLogs[suppId];
+
+    setTodayLogs((prev) => {
+      const next = { ...prev };
+
+      if (nextState === "not-yet") {
+        delete next[suppId];
+      } else {
+        next[suppId] = nextState;
+      }
+
+      return next;
+    });
+
+    try {
+      await setSupplementDose(today, suppId, nextState);
+      await loadData();
+    } catch {
+      // Revert the optimistic answer so the screen never claims a dose that
+      // was not stored.
+      setTodayLogs((prev) => {
+        const next = { ...prev };
+
+        if (previous === undefined) {
+          delete next[suppId];
+        } else {
+          next[suppId] = previous;
+        }
+
+        return next;
+      });
+      showToast("Couldn't save that dose");
+    }
+  };
+
+  /** Tapping the state that is already set clears it back to Not yet. */
+  const handleTapDose = (suppId: string, state: SupplementDoseState) => {
+    const current = doseStateOf(todayLogs[suppId]);
+
+    void handleSetDose(
+      suppId,
+      current === state ? "not-yet" : state,
+    );
   };
 
   const handleAddSupplement = async () => {
-    if (!addName.trim()) return;
-    await addSupplement(addName.trim(), {
-      dosage: addDose.trim() || undefined,
-      timing: addTiming,
-    });
-    setAddName("");
-    setAddDose("");
-    setAddTiming("morning");
-    setShowAddModal(false);
-    await loadData();
+    const value = addName.trim();
+    if (!value) return;
+
+    try {
+      const result = await addSupplement(value, {
+        dosage: addDose.trim() || undefined,
+        timing: addTiming,
+      });
+
+      if (!result.ok) {
+        // Keep the modal open and the typed name in place so the next tap
+        // is a correction, not a re-entry.
+        showToast(
+          result.reason === "duplicate"
+            ? `${value} is already in your stack`
+            : "Give the supplement a name",
+        );
+        return;
+      }
+
+      if (result.resumed) {
+        showToast(`${result.supplement.name} resumed`, "success");
+      }
+
+      setAddName("");
+      setAddDose("");
+      setAddTiming("morning");
+      setShowAddModal(false);
+      await loadData();
+    } catch {
+      showToast("Couldn't save supplement");
+    }
   };
 
   const handleOpenDetail = (supp: Supplement) => {
@@ -116,13 +204,20 @@ export default function SupplementsScreen() {
 
   const handleSaveDetail = async () => {
     if (!selectedSupp) return;
-    await updateSupplement({
-      ...selectedSupp,
-      name: editName.trim() || selectedSupp.name,
-      dosage: editDose.trim() || undefined,
-      timing: editTiming,
-      purpose: editPurpose.trim() || undefined,
-    });
+
+    try {
+      await updateSupplement({
+        ...selectedSupp,
+        name: editName.trim() || selectedSupp.name,
+        dosage: editDose.trim() || undefined,
+        timing: editTiming,
+        purpose: editPurpose.trim() || undefined,
+      });
+    } catch {
+      showToast("Couldn't save changes");
+      return;
+    }
+
     setShowDetailModal(false);
     setSelectedSupp(null);
     await loadData();
@@ -131,10 +226,17 @@ export default function SupplementsScreen() {
   const handleToggleStop = async () => {
     if (!selectedSupp) return;
     const isStopped = Boolean(selectedSupp.stoppedOn);
-    await updateSupplement({
-      ...selectedSupp,
-      stoppedOn: isStopped ? undefined : today,
-    });
+
+    try {
+      await updateSupplement({
+        ...selectedSupp,
+        stoppedOn: isStopped ? undefined : today,
+      });
+    } catch {
+      showToast(isStopped ? "Couldn't restart it" : "Couldn't stop it");
+      return;
+    }
+
     setShowDetailModal(false);
     setSelectedSupp(null);
     await loadData();
@@ -142,16 +244,23 @@ export default function SupplementsScreen() {
 
   const handleArchive = async () => {
     if (!selectedSupp) return;
+    const target = selectedSupp;
     Alert.alert(
       "Archive supplement?",
-      `Are you sure you want to archive ${selectedSupp.name}?`,
+      `Are you sure you want to archive ${target.name}?`,
       [
         { text: "Cancel", style: "cancel" },
         {
           text: "Archive",
           style: "destructive",
           onPress: async () => {
-            await archiveSupplement(selectedSupp.id);
+            try {
+              await archiveSupplement(target.id);
+            } catch {
+              showToast("Couldn't archive it");
+              return;
+            }
+
             setShowDetailModal(false);
             setSelectedSupp(null);
             await loadData();
@@ -161,15 +270,34 @@ export default function SupplementsScreen() {
     );
   };
 
-  // Past 30 days keys for adherence dots (oldest to newest)
+  // Past 30 days keys for the adherence bar (oldest to newest)
   const past30DaysKeys = Array.from({ length: 30 }, (_, i) =>
     addDaysToKey(today, -29 + i),
   );
+  const historyKeys = Array.from({ length: 14 }, (_, i) =>
+    addDaysToKey(today, -13 + i),
+  );
+  const selectedAdherence = selectedSupp
+    ? computeSupplementAdherence(selectedSupp, allLogs, today)
+    : null;
+
+  const remainingCount = Math.max(
+    0,
+    totalCount - takenCount - skippedCount,
+  );
+  const heroSentence =
+    totalCount === 0
+      ? "No supplements configured."
+      : takenCount === totalCount
+        ? "All supplements taken."
+        : skippedCount > 0
+          ? `${takenCount} taken · ${skippedCount} skipped · ${remainingCount} not yet`
+          : `${remainingCount} remaining today.`;
 
   return (
     <ModulePage
       title="Supplements"
-      accentColor={Q.color.ink}
+      accentColor={Q.accent.brass}
       onBack={() => router.back()}
       contextText="+ Add"
       onContextPress={() => setShowAddModal(true)}
@@ -177,13 +305,7 @@ export default function SupplementsScreen() {
         <HeroStat
           value={`${takenCount} / ${totalCount}`}
           unit="taken today"
-          sentence={
-            totalCount === 0
-              ? "No supplements configured."
-              : takenCount === totalCount
-                ? "All supplements taken."
-                : `${totalCount - takenCount} remaining today.`
-          }
+          sentence={heroSentence}
         />
       }
     >
@@ -192,44 +314,108 @@ export default function SupplementsScreen() {
         <Text style={styles.sectionTitle}>Today</Text>
       </View>
       <View style={styles.listCard}>
-        {enabledSupps.length === 0 ? (
+        {loading && supplements.length === 0 ? (
+          <Text style={styles.emptyNotice}>Loading…</Text>
+        ) : loadError ? (
+          <Pressable
+            onPress={() => void loadData()}
+            accessibilityRole="button"
+            accessibilityLabel="Retry loading supplements"
+            style={styles.retryRow}
+          >
+            <Text style={styles.emptyNotice}>
+              {"Couldn't load your stack. Tap to retry."}
+            </Text>
+          </Pressable>
+        ) : enabledSupps.length === 0 ? (
           <Text style={styles.emptyNotice}>No active supplements.</Text>
         ) : (
           enabledSupps.map((supp, index) => {
-            const isTaken = todayLogs[supp.id] === true;
+            const state = doseStateOf(todayLogs[supp.id]);
+            const isTaken = state === "taken";
+            const isSkipped = state === "skipped";
             const isLast = index === enabledSupps.length - 1;
 
             return (
               <View key={supp.id}>
-                <Pressable
-                  onPress={() => handleToggleTaken(supp.id)}
-                  style={styles.todayRow}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: isTaken }}
-                >
-                  <View style={styles.todayRowLeft}>
+                <View style={styles.todayRow}>
+                  <Pressable
+                    onPress={() => handleTapDose(supp.id, "taken")}
+                    style={styles.todayRowLeft}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: isTaken }}
+                    accessibilityLabel={`${supp.name} ${
+                      isTaken ? "taken" : isSkipped ? "skipped" : "not yet"
+                    }`}
+                  >
                     <View
                       style={[
                         styles.circleCheck,
                         isTaken && styles.circleCheckFilled,
+                        isSkipped && styles.circleCheckSkipped,
                       ]}
                     >
                       {isTaken ? (
                         <Check size={14} color={Q.color.bg} strokeWidth={3} />
+                      ) : isSkipped ? (
+                        <View style={styles.circleDash} />
                       ) : null}
                     </View>
-                    <View>
+                    <View style={styles.todayNameCol}>
                       <Text style={styles.suppName}>{supp.name}</Text>
-                      {supp.dosage ? (
-                        <Text style={styles.suppSub}>{supp.dosage}</Text>
-                      ) : null}
+                      <Text style={styles.suppSub}>
+                        {[
+                          supp.dosage,
+                          supp.timing ? supp.timing.replace("-", " ") : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </Text>
                     </View>
-                  </View>
+                  </Pressable>
 
-                  <Text style={styles.timingMute}>
-                    {supp.timing ? supp.timing.replace("-", " ") : ""}
-                  </Text>
-                </Pressable>
+                  <View style={styles.stateRow}>
+                    <Pressable
+                      onPress={() => handleTapDose(supp.id, "taken")}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Mark ${supp.name} taken`}
+                      accessibilityState={{ selected: isTaken }}
+                      style={[
+                        styles.statePill,
+                        isTaken && styles.statePillSelected,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.statePillText,
+                          isTaken && styles.statePillTextSelected,
+                        ]}
+                      >
+                        Taken
+                      </Text>
+                    </Pressable>
+
+                    <Pressable
+                      onPress={() => handleTapDose(supp.id, "skipped")}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Mark ${supp.name} skipped`}
+                      accessibilityState={{ selected: isSkipped }}
+                      style={[
+                        styles.statePill,
+                        isSkipped && styles.statePillSelected,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.statePillText,
+                          isSkipped && styles.statePillTextSelected,
+                        ]}
+                      >
+                        Skip
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
                 {!isLast ? <View style={styles.hairline} /> : null}
               </View>
             );
@@ -248,6 +434,7 @@ export default function SupplementsScreen() {
           supplements.map((supp, index) => {
             const isLast = index === supplements.length - 1;
             const isStopped = Boolean(supp.stoppedOn);
+            const adherence = computeSupplementAdherence(supp, allLogs, today);
 
             return (
               <View key={`stack-${supp.id}`}>
@@ -283,24 +470,36 @@ export default function SupplementsScreen() {
                     </View>
                   </View>
 
-                  {/* 30-day adherence dots */}
-                  <View style={styles.dotsRow}>
-                    {past30DaysKeys.map((k) => {
-                      const takenOnDay = allLogs[k]?.[supp.id] === true;
-                      return (
-                        <View
-                          key={k}
-                          style={[
-                            styles.adherenceDot,
-                            {
-                              backgroundColor: takenOnDay
-                                ? Q.color.ink
-                                : Q.color.line,
-                            },
-                          ]}
-                        />
-                      );
-                    })}
+                  {/* 30-day adherence: one bar, three day states */}
+                  <View style={styles.adherenceRow}>
+                    <View style={styles.adherenceTrack}>
+                      {past30DaysKeys.map((k) => {
+                        const dayState = doseStateOf(allLogs[k]?.[supp.id]);
+
+                        return (
+                          <View
+                            key={k}
+                            style={[
+                              styles.adherenceSeg,
+                              {
+                                backgroundColor:
+                                  dayState === "taken"
+                                    ? Q.accent.brass
+                                    : dayState === "skipped"
+                                      ? Q.color.lineStrong
+                                      : Q.color.line,
+                              },
+                            ]}
+                          />
+                        );
+                      })}
+                    </View>
+                    <Text style={styles.adherenceText}>
+                      {adherence.percent === null
+                        ? "—"
+                        : `${adherence.percent}%`}{" "}
+                      · {adherence.taken}/{adherence.eligibleDays} d
+                    </Text>
                   </View>
                 </Pressable>
                 {!isLast ? <View style={styles.hairline} /> : null}
@@ -412,8 +611,42 @@ export default function SupplementsScreen() {
                 style={[styles.inputField, { marginTop: Q.space[3] }]}
               />
 
+              {/* Per-supplement history */}
+              {selectedSupp && selectedAdherence ? (
+                <>
+                  <Text style={[styles.fieldLabel, { marginTop: Q.space[4] }]}>
+                    Last 14 days
+                  </Text>
+                  <View style={styles.historyRow}>
+                    {historyKeys.map((key) => {
+                      const dayState = doseStateOf(
+                        allLogs[key]?.[selectedSupp.id],
+                      );
+
+                      return (
+                        <View
+                          key={key}
+                          style={[
+                            styles.historyCell,
+                            dayState === "taken" && styles.historyTaken,
+                            dayState === "skipped" && styles.historySkipped,
+                          ]}
+                        />
+                      );
+                    })}
+                  </View>
+                  <Text style={styles.adherenceText}>
+                    Taken {selectedAdherence.taken} of{" "}
+                    {selectedAdherence.eligibleDays} days
+                    {selectedAdherence.percent === null
+                      ? ""
+                      : ` · ${selectedAdherence.percent}%`}
+                  </Text>
+                </>
+              ) : null}
+
               {/* Timing */}
-              <Text style={[styles.fieldLabel, { marginTop: Q.space[3] }]}>
+              <Text style={[styles.fieldLabel, { marginTop: Q.space[4] }]}>
                 Timing
               </Text>
               <View style={styles.timingTabsRow}>
@@ -500,6 +733,45 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingVertical: Q.space[3],
     minHeight: 52,
+    gap: Q.space[2],
+  },
+  todayNameCol: {
+    flexShrink: 1,
+  },
+  stateRow: {
+    flexDirection: "row",
+    gap: Q.space[1],
+  },
+  statePill: {
+    minHeight: 44,
+    minWidth: 52,
+    paddingHorizontal: Q.space[2],
+    borderRadius: Q.radius.full,
+    borderWidth: 1,
+    borderColor: Q.color.line,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  statePillSelected: {
+    borderColor: Q.accent.brass,
+  },
+  statePillText: {
+    fontFamily: Q.font.sansRegular,
+    fontSize: 12,
+    color: Q.color.mute,
+  },
+  statePillTextSelected: {
+    fontFamily: Q.font.sansMedium,
+    color: Q.color.ink,
+  },
+  circleCheckSkipped: {
+    borderColor: Q.color.lineStrong,
+  },
+  circleDash: {
+    width: 8,
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: Q.color.mute,
   },
   todayRowLeft: {
     flexDirection: "row",
@@ -517,8 +789,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   circleCheckFilled: {
-    backgroundColor: Q.color.ink,
-    borderColor: Q.color.ink,
+    backgroundColor: Q.accent.brass,
+    borderColor: Q.accent.brass,
   },
   suppName: {
     fontFamily: Q.font.sansMedium,
@@ -582,16 +854,45 @@ const styles = StyleSheet.create({
     color: Q.color.mute,
     marginTop: 2,
   },
-  dotsRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+  adherenceRow: {
+    gap: Q.space[1],
     paddingTop: 4,
   },
-  adherenceDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
+  adherenceTrack: {
+    flexDirection: "row",
+    gap: 1,
+  },
+  adherenceSeg: {
+    flex: 1,
+    height: 4,
+    borderRadius: 1,
+  },
+  adherenceText: {
+    fontFamily: Q.font.sansRegular,
+    fontSize: 11,
+    lineHeight: 15,
+    color: Q.color.mute,
+  },
+  historyRow: {
+    flexDirection: "row",
+    gap: 2,
+    marginBottom: Q.space[1],
+  },
+  historyCell: {
+    flex: 1,
+    height: 16,
+    borderRadius: 2,
+    backgroundColor: Q.color.line,
+  },
+  historyTaken: {
+    backgroundColor: Q.accent.brass,
+  },
+  historySkipped: {
+    backgroundColor: Q.color.lineStrong,
+  },
+  retryRow: {
+    minHeight: 44,
+    justifyContent: "center",
   },
   hairline: {
     height: 1,

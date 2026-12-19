@@ -331,6 +331,10 @@ export type SleepSession = {
   id: ID;
   startedAt: Timestamp;
   endedAt?: Timestamp;
+  /** Optional self-report, 1 (poor) to 5 (great). Never inferred. */
+  quality?: 1 | 2 | 3 | 4 | 5;
+  /** Optional: did you wake feeling rested? */
+  rested?: boolean;
 };
 
 export type MeasurementSide = "left" | "right" | "bilateral";
@@ -341,6 +345,8 @@ export type Measurement = {
   value: number;
   unit: MeasurementUnit;
   timestamp: Timestamp;
+  /** Local day measured. timestamp remains the entry's creation time. */
+  date?: string;
   side?: MeasurementSide;
 };
 
@@ -365,6 +371,11 @@ export type StructuredNorthStarMetric = {
   unit: string;
 };
 
+/** Which way the goal moves a measurement. "maintain" holds a band.
+ *  Absent on goals saved before this field existed — readers fall back to
+ *  `goalType === "loseWeight" ? "down" : "up"`. */
+export type GoalDirection = "down" | "up" | "maintain";
+
 export type NorthStar = {
   title: string;
   why: string;
@@ -374,6 +385,11 @@ export type NorthStar = {
   targetValue?: number;
   unit?: MeasurementUnit;
   structuredMetric?: StructuredNorthStarMetric;
+  /** The reading the goal started from, captured when it was saved. Progress
+   *  is measured from here, so a goal set mid-journey does not read as 0 %. */
+  baseline?: number;
+  /** Direction of travel. Absent reads as "up" (except loseWeight → "down"). */
+  direction?: GoalDirection;
 };
 
 export type PersonalRecord = {

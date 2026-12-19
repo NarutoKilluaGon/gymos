@@ -27,6 +27,12 @@ export const isWorkSet = (set: WorkoutSet): boolean =>
 export const workSets = (exercise: WorkoutExercise): WorkoutSet[] =>
   exercise.sets.filter(isWorkSet);
 
+/** Completion is based on work performed, not prefilled exercises. */
+export function sessionSetProgress(session: WorkoutSession): { value: number; target: number } {
+  const sets = session.exercises.flatMap((exercise) => exercise.sets).filter((set) => !set.warmup);
+  return { value: sets.filter((set) => set.completed).length, target: sets.length };
+}
+
 /** The set's weight in kg (extra load for bodyweight exercises). */
 export const setWeightKg = (set: WorkoutSet): number =>
   toKg(set.weight ?? 0, set.unit ?? "kg");

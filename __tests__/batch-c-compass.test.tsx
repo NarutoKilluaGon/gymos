@@ -338,7 +338,11 @@ describe("Batch C: Compass", () => {
       const finding = checkWeightWaistPace(atGateCtx);
       expect(finding).not.toBeNull();
       expect(finding?.ruleId).toBe("weight-waist-pace");
-      expect(finding?.sentence).toContain("Waist changed at -0.5 in per week over the last 4 weeks toward your goal.");
+      // No North Star in this context, so the rule states the pace and
+      // makes no claim about a goal it cannot see.
+      expect(finding?.sentence).toBe(
+        "Waist changed at -0.5 in per week over the last 4 weeks.",
+      );
     });
 
     it("Rule 10: Era result (gate = 4 data points each side, diff >= 5%)", () => {

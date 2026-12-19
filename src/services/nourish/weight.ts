@@ -1,5 +1,6 @@
 import type { Measurement } from "@/types/gymos";
-import { daysBetweenKeys, dateKeyFromTimestamp } from "@/utils/date";
+import { measurementDateKey } from "@/services/measurement-values";
+import { daysBetweenKeys } from "@/utils/date";
 
 const KG_PER_LB = 0.45359237;
 
@@ -39,7 +40,7 @@ export function weightPoints(
     if (measurement.type !== "weight") continue;
     if (!Number.isFinite(measurement.value) || measurement.value <= 0) continue;
 
-    const key = dateKeyFromTimestamp(measurement.timestamp);
+    const key = measurementDateKey(measurement);
 
     if (!key) continue;
 

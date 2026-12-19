@@ -24,6 +24,10 @@ export const COMPASS_CONSTANTS = {
   CALORIE_ADHERENCE_MIN_DAYS: 7,
   CALORIE_ADHERENCE_TARGET_TOLERANCE_PCT: 10,
   SLEEP_TRAINING_MIN_SESSIONS: 6,
+  // A pattern claim needs both sides of the comparison, not just the
+  // co-occurrences: at least this many low-volume sessions after short
+  // sleep AND this many after normal sleep.
+  SLEEP_TRAINING_MIN_PER_GROUP: 4,
   SLEEP_TRAINING_HOURS_THRESHOLD: 6.5,
   SLEEP_TRAINING_VOLUME_DROP_PCT: 10,
   WEIGHT_PACE_MIN_MEASUREMENTS: 4,

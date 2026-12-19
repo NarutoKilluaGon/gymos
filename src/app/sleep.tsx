@@ -1,6 +1,5 @@
 import React, { useCallback, useState } from "react";
 import {
-  Alert,
   Modal,
   Pressable,
   StyleSheet,
@@ -14,10 +13,12 @@ import { ModulePage } from "@/components/ds/module-page";
 import { HeroStat } from "@/components/ds/hero-stat";
 import { WeekBars, WeekDayBarData } from "@/components/ds/week-bars";
 import { EntryList, EntryListItem } from "@/components/ds/entry-list";
+import { SleepSheet } from "@/components/quick-add/sleep-sheet";
 import {
   deleteSleepSession,
   endSleep,
   getAllSleep,
+  restoreSleepSession,
   startSleep,
 } from "@/storage/repositories/sleep";
 import {
@@ -26,6 +27,7 @@ import {
 } from "@/storage/repositories/preferences";
 import type { SleepSession } from "@/types/gymos";
 import { addDaysToKey, dateKeyFromTimestamp, getTodayKey } from "@/utils/date";
+import { showToast, showUndoToast } from "@/utils/toast";
 
 function formatDuration(durationMs: number): string {
   const totalMin = Math.round(durationMs / 60_000);
@@ -61,6 +63,8 @@ export default function SleepScreen() {
   const [loading, setLoading] = useState(false);
   const [showTargetModal, setShowTargetModal] = useState(false);
   const [targetInput, setTargetInput] = useState("8");
+  const [logSheetOpen, setLogSheetOpen] = useState(false);
+  const [editingSession, setEditingSession] = useState<SleepSession | null>(null);
 
   const loadData = useCallback(async () => {
     const [all, target] = await Promise.all([
@@ -171,7 +175,8 @@ export default function SleepScreen() {
     bedtimeVariedText = `Bedtime varied by ${spreadStr.trim()} this week.`;
   }
 
-  // Toggle going to sleep / awake
+  // Toggle going to sleep / awake. Kept as a secondary action: the
+  // primary action is logging a night, which is what most opens need.
   const handleToggleSleep = async () => {
     setLoading(true);
     try {
@@ -181,24 +186,38 @@ export default function SleepScreen() {
         await startSleep();
       }
       await loadData();
+    } catch {
+      showToast("Couldn't update sleep");
     } finally {
       setLoading(false);
     }
   };
 
-  // Delete session
-  const handleDeleteSession = (id: string) => {
-    Alert.alert("Delete sleep session?", "This entry will be removed.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: async () => {
-          await deleteSleepSession(id);
+  const openLogSheet = () => {
+    setEditingSession(null);
+    setLogSheetOpen(true);
+  };
+
+  const openEditSheet = (session: SleepSession) => {
+    setEditingSession(session);
+    setLogSheetOpen(true);
+  };
+
+  // Delete session, with a real undo instead of a confirm dialog.
+  const handleDeleteSession = async (session: SleepSession) => {
+    try {
+      await deleteSleepSession(session.id);
+      await loadData();
+      showUndoToast({
+        message: "Sleep deleted",
+        onUndo: async () => {
+          await restoreSleepSession(session);
           await loadData();
         },
-      },
-    ]);
+      });
+    } catch {
+      showToast("Couldn't delete sleep");
+    }
   };
 
   // Target change
@@ -215,20 +234,36 @@ export default function SleepScreen() {
   const entryItems: EntryListItem[] = completed.map((s) => {
     const durationMs =
       new Date(s.endedAt!).getTime() - new Date(s.startedAt).getTime();
+    const extra = [
+      s.quality ? `quality ${s.quality}/5` : null,
+      s.rested === true ? "rested" : s.rested === false ? "not rested" : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
     return {
       id: s.id,
-      title: formatDate(s.startedAt),
-      sub: `${formatTime(s.startedAt)} to ${formatTime(s.endedAt!)}`,
+      title: `Night of ${formatDate(s.startedAt)}`,
+      sub: `${formatTime(s.startedAt)} to ${formatTime(s.endedAt!)}${extra ? ` · ${extra}` : ""}`,
       value: formatDuration(durationMs),
       actions: (
-        <Pressable
-          onPress={() => handleDeleteSession(s.id)}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Delete session"
-        >
-          <Text style={styles.actionLink}>Delete</Text>
-        </Pressable>
+        <View style={styles.rowActions}>
+          <Pressable
+            onPress={() => openEditSheet(s)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Edit session"
+          >
+            <Text style={styles.actionLink}>Edit</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => void handleDeleteSession(s)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Delete session"
+          >
+            <Text style={styles.actionLink}>Delete</Text>
+          </Pressable>
+        </View>
       ),
     };
   });
@@ -261,10 +296,29 @@ export default function SleepScreen() {
         </View>
       }
       primaryAction={{
-        label: activeSession ? "I'm awake" : "Going to sleep",
-        onPress: handleToggleSleep,
-        loading,
+        label: "Log last night",
+        onPress: openLogSheet,
       }}
+      secondaryActions={
+        <Pressable
+          onPress={handleToggleSleep}
+          disabled={loading}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={
+            activeSession ? "I'm awake" : "I'm going to sleep"
+          }
+          style={styles.toggleLink}
+        >
+          <Text style={styles.toggleLinkText}>
+            {loading
+              ? "Saving…"
+              : activeSession
+                ? "I'm awake"
+                : "I'm going to sleep"}
+          </Text>
+        </Pressable>
+      }
     >
       <View style={styles.entriesSection}>
         <Text style={styles.sectionTitle}>History</Text>
@@ -273,6 +327,14 @@ export default function SleepScreen() {
           emptyMessage="No sleep logged yet."
         />
       </View>
+
+      <SleepSheet
+        visible={logSheetOpen}
+        onClose={() => setLogSheetOpen(false)}
+        onSaved={() => void loadData()}
+        initial={editingSession}
+        defaultDateKey={addDaysToKey(getTodayKey(), -1)}
+      />
 
       {/* Target Modal */}
       <Modal
@@ -341,6 +403,20 @@ const styles = StyleSheet.create({
     fontFamily: Q.font.sansRegular,
     fontSize: 13,
     lineHeight: 18,
+    color: Q.color.mute,
+  },
+  rowActions: {
+    flexDirection: "row",
+    gap: Q.space[4],
+  },
+  toggleLink: {
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  toggleLinkText: {
+    fontFamily: Q.font.sansMedium,
+    fontSize: 14,
     color: Q.color.mute,
   },
   modalOverlay: {

@@ -3,6 +3,12 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import SleepScreen from "@/app/sleep";
 import MoveScreen from "@/app/move";
 import SupplementsScreen from "@/app/supplements";
+import { addSupplement } from "@/storage/repositories/supplements";
+import {
+  getSupplementLogsForDate,
+  setSupplementDose,
+} from "@/storage/repositories/supplement-logs";
+import { getTodayKey } from "@/utils/date";
 
 jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 44, bottom: 34, left: 0, right: 0 }),
@@ -57,7 +63,9 @@ describe("Batch P: Module Pages (Sleep, Move, Supplements)", () => {
       const json = JSON.stringify(r.toJSON());
       expect(json).toContain("Sleep");
       expect(json).toContain("Target 8h");
-      expect(json).toContain("Going to sleep");
+      // Logging a night is the primary action; the live toggle is secondary.
+      expect(json).toContain("Log last night");
+      expect(json).toContain("I'm going to sleep");
       expect(json).toContain("History");
     });
   });
@@ -88,6 +96,39 @@ describe("Batch P: Module Pages (Sleep, Move, Supplements)", () => {
       expect(json).toContain("Today");
       expect(json).toContain("Stack");
       expect(json).toContain("+ Add");
+    });
+
+    it("offers Taken, Skip and Not yet, and persists a skip", async () => {
+      const added = await addSupplement("Creatine", { dosage: "5 g" });
+      if (!added.ok) throw new Error("could not add supplement");
+
+      await setSupplementDose(getTodayKey(), added.supplement.id, "taken");
+
+      let r: any;
+      await TestRenderer.act(async () => {
+        r = render(createElement(SupplementsScreen));
+      });
+
+      const json = JSON.stringify(r.toJSON());
+      expect(json).toContain("Creatine");
+      expect(json).toContain("Taken");
+      expect(json).toContain("Skip");
+      expect(json).toContain("1 / 1");
+
+      const skip = r.root.findAll(
+        (node: any) =>
+          node.props?.accessibilityLabel === "Mark Creatine skipped" &&
+          typeof node.props?.onPress === "function",
+      )[0];
+
+      expect(skip).toBeDefined();
+
+      await TestRenderer.act(async () => {
+        await skip.props.onPress();
+      });
+
+      const logs = await getSupplementLogsForDate(getTodayKey());
+      expect(logs[added.supplement.id]).toBe("skipped");
     });
   });
 });

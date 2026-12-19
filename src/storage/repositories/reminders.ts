@@ -18,6 +18,9 @@ export type ReminderPrefs = {
   water: WaterReminderConfig;
   streak: ReminderConfig;
   weeklyReview?: ReminderConfig;
+  /** Optional so prefs written before these kinds existed still load. */
+  sleep?: ReminderConfig;
+  supplements?: ReminderConfig;
 };
 
 const REMINDERS_KEY = "@gymos/reminders";
@@ -28,6 +31,8 @@ const DEFAULT_PREFS: ReminderPrefs = {
   water: { enabled: false, intervalHours: 2 },
   streak: { enabled: false, time: { hour: 21, minute: 0 } },
   weeklyReview: { enabled: false, time: { hour: 19, minute: 0 } },
+  sleep: { enabled: false, time: { hour: 22, minute: 0 } },
+  supplements: { enabled: false, time: { hour: 9, minute: 0 } },
 };
 
 export async function getReminderPrefs(): Promise<ReminderPrefs> {
@@ -45,6 +50,11 @@ export async function getReminderPrefs(): Promise<ReminderPrefs> {
     weeklyReview: {
       ...DEFAULT_PREFS.weeklyReview!,
       ...(stored.weeklyReview || {}),
+    },
+    sleep: { ...DEFAULT_PREFS.sleep!, ...(stored.sleep || {}) },
+    supplements: {
+      ...DEFAULT_PREFS.supplements!,
+      ...(stored.supplements || {}),
     },
   };
 }

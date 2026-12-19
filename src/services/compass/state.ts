@@ -1,6 +1,15 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { createMutex } from "@/storage/mutex";
 import { COMPASS_CONSTANTS } from "./constants";
 import type { CompassStateRecord } from "./types";
+
+/**
+ * The whole state blob is one read-modify-write. Without this lock two
+ * findings marked in the same render pass (or a mark racing a dismiss)
+ * each persist their own snapshot and the last writer silently drops the
+ * other's key. Leaf lock: its task never acquires another mutex.
+ */
+const stateMutex = createMutex();
 
 export async function getCompassState(): Promise<CompassStateRecord> {
   try {
@@ -49,13 +58,17 @@ export function calculateNovelty(
 }
 
 export async function markFindingShown(findingKey: string): Promise<void> {
-  const state = await getCompassState();
-  state.shownAt[findingKey] = new Date().toISOString();
-  await saveCompassState(state);
+  await stateMutex.runExclusive(async () => {
+    const state = await getCompassState();
+    state.shownAt[findingKey] = new Date().toISOString();
+    await saveCompassState(state);
+  });
 }
 
 export async function dismissFindingAction(findingKey: string): Promise<void> {
-  const state = await getCompassState();
-  state.dismissedAt[findingKey] = new Date().toISOString();
-  await saveCompassState(state);
+  await stateMutex.runExclusive(async () => {
+    const state = await getCompassState();
+    state.dismissedAt[findingKey] = new Date().toISOString();
+    await saveCompassState(state);
+  });
 }

@@ -27,7 +27,7 @@ All persistence uses `@react-native-async-storage/async-storage` with keys prefi
       workouts: WorkoutSession[];
       meals: Meal[]; // Legacy meal entries
       sleep: SleepSession[]; // { id, startedAt, endedAt? }
-      measurements: Measurement[]; // { id, type, value, unit, timestamp, side? }
+      measurements: Measurement[]; // { id, type, value, unit, timestamp, date?, side? }
       journal: JournalEntry[]; // { id, text, mood?, timestamp }
     };
     ```
@@ -59,6 +59,7 @@ All persistence uses `@react-native-async-storage/async-storage` with keys prefi
   - Local cached AI food estimations.
 
 ### Habits, Steps & Body
+- **Measurement dates**: `date` is the local `YYYY-MM-DD` the reading belongs to; `timestamp` remains the time the entry was created. New writes store both. Reads recover missing `date` fields from the containing daily storage key for older entries, without rewriting them. Charts, latest readings, goal progress, and undo use the measurement date. Unit conversions happen during calculation; stored values remain unchanged.
 - **`@gymos/steps`** (`Record<string, number>`):
   - Daily step count totals keyed by `YYYY-MM-DD`.
 - **`@gymos/progress-photos`** (`ProgressPhoto[]`):

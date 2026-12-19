@@ -4,6 +4,8 @@ import {
   Dumbbell,
   Flame,
   Compass,
+  Moon,
+  Pill,
   Utensils,
 } from "lucide-react-native";
 import { useEffect, useState } from "react";
@@ -73,6 +75,18 @@ const ROWS: {
     name: "Weekly review",
     description: "Sunday evening look back at your progress",
     Icon: Compass,
+  },
+  {
+    kind: "sleep",
+    name: "Sleep",
+    description: "A bedtime nudge to wind down",
+    Icon: Moon,
+  },
+  {
+    kind: "supplements",
+    name: "Supplements",
+    description: "Remember your stack",
+    Icon: Pill,
   },
 ];
 
@@ -184,14 +198,18 @@ export function RemindersSheet({
       }
     }
 
-    setPrefs((current) =>
-      current
-        ? {
-            ...current,
-            [kind]: { ...current[kind], enabled },
-          }
-        : current,
-    );
+    setPrefs((current) => {
+      if (!current) return current;
+
+      const existing = current[kind];
+
+      return {
+        ...current,
+        [kind]: existing
+          ? { ...existing, enabled }
+          : { enabled, time: { hour: 9, minute: 0 } },
+      } as ReminderPrefs;
+    });
   }
 
   async function handleSave() {

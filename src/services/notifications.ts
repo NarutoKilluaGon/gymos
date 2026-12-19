@@ -16,7 +16,14 @@ import type {
   WaterReminderConfig,
 } from "@/storage/repositories/reminders";
 
-export type ReminderKind = "workout" | "meals" | "water" | "streak" | "weeklyReview";
+export type ReminderKind =
+  | "workout"
+  | "meals"
+  | "water"
+  | "streak"
+  | "weeklyReview"
+  | "sleep"
+  | "supplements";
 
 export const REMINDER_KINDS: ReminderKind[] = [
   "workout",
@@ -24,6 +31,8 @@ export const REMINDER_KINDS: ReminderKind[] = [
   "water",
   "streak",
   "weeklyReview",
+  "sleep",
+  "supplements",
 ];
 
 const CHANNEL_ID = "default";
@@ -51,6 +60,14 @@ const CONTENT: Record<ReminderKind, { title: string; body: string }> = {
   weeklyReview: {
     title: "Your week in review",
     body: "Take a quiet look back at your progress this week.",
+  },
+  sleep: {
+    title: "Wind down",
+    body: "A bedtime nudge so tomorrow starts rested.",
+  },
+  supplements: {
+    title: "Your supplements",
+    body: "Take your stack and log it while you remember.",
   },
 };
 
@@ -147,7 +164,7 @@ function dailyTrigger(
 }
 
 async function scheduleDaily(
-  kind: "workout" | "meals" | "streak",
+  kind: "workout" | "meals" | "streak" | "sleep" | "supplements",
   config: ReminderConfig,
 ): Promise<void> {
   if (!config.enabled || !Notifications) return;
@@ -226,6 +243,10 @@ export async function applyReminders(
     scheduleDaily("streak", prefs.streak),
     scheduleWater(prefs.water),
     scheduleWeeklyReview(prefs.weeklyReview),
+    prefs.sleep ? scheduleDaily("sleep", prefs.sleep) : Promise.resolve(),
+    prefs.supplements
+      ? scheduleDaily("supplements", prefs.supplements)
+      : Promise.resolve(),
   ]);
 }
 

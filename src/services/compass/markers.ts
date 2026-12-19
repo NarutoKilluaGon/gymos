@@ -1,4 +1,5 @@
 import { sessionVolumeKg, fromKg } from "@/services/forge/load";
+import { dateKeyFromTimestamp, toDateKey } from "@/utils/date";
 import type { CompassDataContext, ChangeMarker, EraComparison, EraMetric } from "./types";
 
 export function extractChangeMarkers(ctx: CompassDataContext): ChangeMarker[] {
@@ -62,7 +63,7 @@ export function extractChangeMarkers(ctx: CompassDataContext): ChangeMarker[] {
 
     markers.push({
       id: event.id,
-      date: event.timestamp.slice(0, 10),
+      date: dateKeyFromTimestamp(event.timestamp) ?? event.timestamp.slice(0, 10),
       timestamp: event.timestamp,
       eventType: event.type,
       title,
@@ -102,9 +103,9 @@ export function buildEraComparison(
   const beforeStartMs = markerTime - beforeSpanMs;
   const afterEndMs = markerTime + afterSpanMs;
 
-  const beforeStartStr = new Date(beforeStartMs).toISOString().slice(0, 10);
+  const beforeStartStr = toDateKey(new Date(beforeStartMs));
   const markerDateStr = marker.date;
-  const afterEndStr = new Date(afterEndMs).toISOString().slice(0, 10);
+  const afterEndStr = toDateKey(new Date(afterEndMs));
 
   // 1. Workout Volume
   const sessionsBefore = ctx.sessions.filter((s) => {

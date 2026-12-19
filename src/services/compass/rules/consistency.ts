@@ -1,3 +1,4 @@
+import { addDaysToKey } from "@/utils/date";
 import { COMPASS_CONSTANTS } from "../constants";
 import type { CompassDataContext, Finding } from "../types";
 
@@ -11,7 +12,7 @@ export function checkConsistency(ctx: CompassDataContext): Finding | null {
   }
 
   // Find finished sessions in last 28 days
-  const cutoff = new Date(new Date(ctx.today).getTime() - 28 * 86_400_000).toISOString().slice(0, 10);
+  const cutoff = addDaysToKey(ctx.today, -28);
   const sessions = [...ctx.sessions]
     .filter((s) => Boolean(s.endedAt) && s.date && s.date >= cutoff)
     .sort((a, b) => a.date!.localeCompare(b.date!));

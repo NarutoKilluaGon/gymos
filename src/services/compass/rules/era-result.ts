@@ -1,4 +1,5 @@
 import { sessionVolumeKg } from "@/services/forge/load";
+import { dateKeyFromTimestamp, toDateKey } from "@/utils/date";
 import { COMPASS_CONSTANTS } from "../constants";
 import type { CompassDataContext, Finding } from "../types";
 
@@ -17,12 +18,14 @@ export function checkEraResult(ctx: CompassDataContext): Finding | null {
   if (eraEvents.length === 0) return null;
 
   for (const event of eraEvents) {
-    const eventDate = event.timestamp.slice(0, 10);
-    const eventTime = new Date(eventDate).getTime();
+    const eventDate =
+      dateKeyFromTimestamp(event.timestamp) ?? event.timestamp.slice(0, 10);
+    const eventTime = new Date(event.timestamp).getTime();
 
-    // Look at 14 calendar days before vs 14 calendar days after
-    const beforeCutoffDate = new Date(eventTime - 14 * 86_400_000).toISOString().slice(0, 10);
-    const afterCutoffDate = new Date(eventTime + 14 * 86_400_000).toISOString().slice(0, 10);
+    // Look at 14 calendar days before vs 14 calendar days after, in local
+    // keys — the same keys sessions are stored under.
+    const beforeCutoffDate = toDateKey(new Date(eventTime - 14 * 86_400_000));
+    const afterCutoffDate = toDateKey(new Date(eventTime + 14 * 86_400_000));
 
     // 1. Workout Volume
     const sessionsBefore = ctx.sessions.filter((s) => {

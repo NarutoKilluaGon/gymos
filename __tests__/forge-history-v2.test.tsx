@@ -78,10 +78,17 @@ const pressText = (renderer: Renderer, text: string) => {
   });
 };
 
+beforeEach(() => {
+  // The fixtures belong to this week. Keep the test independent of the real date.
+  jest.useFakeTimers();
+  jest.setSystemTime(new Date(2026, 9, 8, 12));
+});
+
 afterEach(() => {
   act(() => mounted?.unmount());
   mounted = undefined;
   (showUndoToast as jest.Mock).mockClear();
+  jest.useRealTimers();
 });
 
 describe("Forge History v2 (Part 9)", () => {

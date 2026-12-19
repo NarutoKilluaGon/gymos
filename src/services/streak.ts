@@ -14,6 +14,8 @@ export type Streak = {
   days: number;
   todayActive: boolean;
   explanation?: string;
+  /** Monday-based indices of days with actual logs, excluding future days. */
+  loggedWeekDays?: number[];
 };
 
 export const STREAK_RULE_EXPLANATION =
@@ -159,7 +161,7 @@ export function computeStreak(
  * finish, reopen or delete shows up on the next read. `now` is only
  * injectable for tests.
  */
-export async function getStreak(now?: Date): Promise<Streak> {
+export async function getStreak(now?: Date, includeWeek = false): Promise<Streak> {
   const [all, mealDateKeys, cardio, forgeSettings] = await Promise.all([
     getAllDailyActivities(),
     getMealDateKeys(),
@@ -171,5 +173,19 @@ export async function getStreak(now?: Date): Promise<Streak> {
 
   // Read the clock after the data arrives, once: the day the data was
   // read in is the day the streak is judged against.
-  return computeStreak(all, mealDateKeys, cardio, now ?? new Date(), plan);
+  const clock = now ?? new Date();
+  const result = computeStreak(all, mealDateKeys, cardio, clock, plan);
+  if (!includeWeek) return result;
+
+  const today = toDateKey(clock);
+  const todayIndex = (clock.getDay() + 6) % 7;
+  const monday = addDaysToKey(today, -todayIndex);
+  const loggedWeekDays: number[] = [];
+  for (let index = 0; index <= todayIndex; index++) {
+    const date = addDaysToKey(monday, index);
+    if (isActive(all[date], mealDateKeys.has(date), hasCardioOn(cardio, date))) {
+      loggedWeekDays.push(index);
+    }
+  }
+  return { ...result, loggedWeekDays };
 }

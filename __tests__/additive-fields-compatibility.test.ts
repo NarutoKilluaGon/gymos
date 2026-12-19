@@ -160,13 +160,16 @@ describe("Batch E: Additive Fields and Backward Compatibility", () => {
 
   describe("Supplement startedOn, dosage, timing fields", () => {
     it("persists dosage and timing", async () => {
-      const supp = await addSupplement("Omega-3", "2000mg", "with-food");
-      expect(supp?.dosage).toBe("2000mg");
-      expect(supp?.timing).toBe("with-food");
-      expect(supp?.startedOn).toBeDefined();
+      const added = await addSupplement("Omega-3", "2000mg", "with-food");
+      expect(added.ok).toBe(true);
+      if (!added.ok) return;
+      const supp = added.supplement;
+      expect(supp.dosage).toBe("2000mg");
+      expect(supp.timing).toBe("with-food");
+      expect(supp.startedOn).toBeDefined();
 
       const all = await getSupplements();
-      const found = all.find((s) => s.id === supp?.id);
+      const found = all.find((s) => s.id === supp.id);
       expect(found?.dosage).toBe("2000mg");
       expect(found?.timing).toBe("with-food");
     });

@@ -23,6 +23,7 @@ export type EventType =
   | "meal.deleted"
   | "sleep.started"
   | "sleep.ended"
+  | "sleep.edited"
   | "sleep.deleted"
   | "measurement.logged"
   | "measurement.deleted"
@@ -32,6 +33,7 @@ export type EventType =
   | "supplement.taken"
   | "supplement.skipped"
   | "supplement.created"
+  | "supplement.resumed"
   | "supplement.archived"
   | "plan.created"
   | "plan.activated"
@@ -122,6 +124,7 @@ export type EventPayload = {
   "meal.deleted": { mealId: ID };
   "sleep.started": { sleepId: ID; startedAt: Timestamp };
   "sleep.ended": { sleepId: ID; durationMs: number };
+  "sleep.edited": { sleepId: ID; durationMs: number };
   "sleep.deleted": { sleepId: ID };
   "measurement.logged": {
     measurementId: ID;
@@ -156,6 +159,10 @@ export type EventPayload = {
     name: string;
     dosage?: string;
     timing?: string;
+  };
+  "supplement.resumed": {
+    supplementId: ID;
+    name: string;
   };
   "supplement.archived": {
     supplementId: ID;

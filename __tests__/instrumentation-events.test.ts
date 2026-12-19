@@ -71,8 +71,10 @@ beforeEach(async () => {
 
 describe("Batch E: Data Instrumentation Events", () => {
   it("records supplement.created, supplement.taken, supplement.skipped, and supplement.archived", async () => {
-    const supp = await addSupplement("Creatine", "5g", "morning");
-    expect(supp).toBeTruthy();
+    const added = await addSupplement("Creatine", "5g", "morning");
+    expect(added.ok).toBe(true);
+    if (!added.ok) return;
+    const supp = added.supplement;
 
     const createdEvents = (await getEvents()).filter(
       (e) => e.type === "supplement.created",

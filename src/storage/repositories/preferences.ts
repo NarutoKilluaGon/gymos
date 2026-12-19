@@ -26,6 +26,19 @@ export function convertWeight(value: number, from: WeightUnit, to: WeightUnit): 
   return from === "kg" ? value * KG_TO_LB : value / KG_TO_LB;
 }
 
+const CM_PER_INCH = 2.54;
+
+/** Convert between the two length units the app stores (in ↔ cm). */
+export function convertLength(
+  value: number,
+  from: LengthUnit,
+  to: LengthUnit,
+): number {
+  if (from === to) return value;
+
+  return from === "in" ? value * CM_PER_INCH : value / CM_PER_INCH;
+}
+
 const SLEEP_TARGET_KEY = "@gymos/sleep-target-hours";
 const STEP_TARGET_KEY = "@gymos/step-target";
 

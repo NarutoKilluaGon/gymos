@@ -24,13 +24,15 @@ export type Finding = {
   action?: { label: string; route: string };
 };
 
-export type CompassPeriod = "7d" | "30d" | "all";
+export type CompassPeriod = "7d" | "30d" | "90d" | "all";
 
 export type CompassMetricDiff = {
   value: number;
   formatted: string;
   diffText: string;
   rawDiff?: number;
+  /** Observations behind the value, when a section gate depends on it. */
+  n?: number;
 };
 
 export type CompassPeriodStats = {
@@ -42,6 +44,7 @@ export type CompassPeriodStats = {
   avgSleep: CompassMetricDiff;
   avgSteps: CompassMetricDiff;
   daysOnTarget: CompassMetricDiff;
+  calorieAdherence: CompassMetricDiff;
 };
 
 export type ChangeMarker = {

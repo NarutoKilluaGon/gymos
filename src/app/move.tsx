@@ -17,6 +17,7 @@ import { WeekBars, WeekDayBarData } from "@/components/ds/week-bars";
 import {
   getAllSteps,
   getTodaySteps,
+  setStepsForDate,
 } from "@/storage/repositories/steps";
 import {
   getStepTarget,
@@ -28,6 +29,7 @@ import {
   type StepPermissionStatus,
 } from "@/services/steps";
 import { addDaysToKey, getTodayKey } from "@/utils/date";
+import { showToast } from "@/utils/toast";
 
 const WEEKDAY_LETTERS = ["S", "M", "T", "W", "T", "F", "S"];
 
@@ -40,6 +42,8 @@ export default function MoveScreen() {
     useState<StepPermissionStatus>("not_granted");
   const [showTargetModal, setShowTargetModal] = useState(false);
   const [targetInput, setTargetInput] = useState("8000");
+  const [showManualModal, setShowManualModal] = useState(false);
+  const [manualInput, setManualInput] = useState("");
 
   const loadData = useCallback(async () => {
     const [currentSteps, stepGoal, allSteps, perm] = await Promise.all([
@@ -81,6 +85,83 @@ export default function MoveScreen() {
     setShowTargetModal(false);
   };
 
+  /** Manual entry: the fallback when the sensor is absent or denied. */
+  const handleSaveManual = async () => {
+    const parsed = parseInt(manualInput, 10);
+
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      showToast("Enter a step count");
+      return;
+    }
+
+    try {
+      await setStepsForDate(getTodayKey(), parsed, "manual");
+      await loadData();
+      setShowManualModal(false);
+      setManualInput("");
+      showToast("Steps logged", "success");
+    } catch {
+      showToast("Couldn't save steps");
+    }
+  };
+
+  const manualLink = (
+    <Pressable
+      onPress={() => setShowManualModal(true)}
+      accessibilityRole="button"
+      accessibilityLabel="Log steps manually"
+      style={styles.manualButton}
+    >
+      <Text style={styles.manualButtonText}>Log steps manually</Text>
+    </Pressable>
+  );
+
+  const manualModal = (
+    <Modal
+      visible={showManualModal}
+      transparent
+      animationType="fade"
+      onRequestClose={() => setShowManualModal(false)}
+    >
+      <Pressable
+        style={styles.modalOverlay}
+        onPress={() => setShowManualModal(false)}
+      >
+        <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
+          <Text style={styles.modalTitle}>Steps today</Text>
+          <View style={styles.targetInputRow}>
+            <TextInput
+              value={manualInput}
+              onChangeText={setManualInput}
+              keyboardType="numeric"
+              style={styles.targetInput}
+              placeholder="8000"
+              placeholderTextColor={Q.color.mute}
+              accessibilityLabel="Manual step count"
+            />
+            <Text style={styles.targetUnit}>steps</Text>
+          </View>
+          <View style={styles.modalActions}>
+            <Pressable
+              onPress={() => setShowManualModal(false)}
+              style={styles.modalCancel}
+            >
+              <Text style={styles.modalCancelText}>Cancel</Text>
+            </Pressable>
+            <Pressable
+              onPress={handleSaveManual}
+              style={styles.modalSave}
+              accessibilityRole="button"
+              accessibilityLabel="Save manual steps"
+            >
+              <Text style={styles.modalSaveText}>Save</Text>
+            </Pressable>
+          </View>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+
   // State: unavailable
   if (permissionStatus === "unavailable") {
     return (
@@ -100,7 +181,9 @@ export default function MoveScreen() {
           <Text style={styles.stateNotice}>
             Your device does not have a pedometer step counter sensor available.
           </Text>
+          {manualLink}
         </View>
+        {manualModal}
       </ModulePage>
     );
   }
@@ -132,7 +215,9 @@ export default function MoveScreen() {
           >
             <Text style={styles.openSettingsText}>Open settings</Text>
           </Pressable>
+          {manualLink}
         </View>
+        {manualModal}
       </ModulePage>
     );
   }
@@ -160,7 +245,9 @@ export default function MoveScreen() {
           <Text style={styles.stateNotice}>
             Allow activity recognition to count your steps throughout the day.
           </Text>
+          {manualLink}
         </View>
+        {manualModal}
       </ModulePage>
     );
   }
@@ -208,6 +295,7 @@ export default function MoveScreen() {
           sentence={sentence}
         />
       }
+      secondaryActions={manualLink}
       chart={
         <View style={styles.chartContainer}>
           <WeekBars
@@ -227,6 +315,8 @@ export default function MoveScreen() {
         </View>
       }
     >
+      {manualModal}
+
       {/* Target Modal */}
       <Modal
         visible={showTargetModal}
@@ -305,6 +395,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: Q.space[3],
   },
   openSettingsText: {
+    fontFamily: Q.font.sansMedium,
+    fontSize: 14,
+    color: Q.accent.periwinkle,
+  },
+  manualButton: {
+    minHeight: 44,
+    paddingHorizontal: Q.space[3],
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  manualButtonText: {
     fontFamily: Q.font.sansMedium,
     fontSize: 14,
     color: Q.accent.periwinkle,

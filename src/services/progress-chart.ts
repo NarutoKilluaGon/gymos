@@ -1,3 +1,4 @@
+import { compareMeasurements, measurementDateKey, measurementValueIn } from "@/services/measurement-values";
 import {
   fromKg,
   weightPoints,
@@ -8,7 +9,7 @@ import type {
   MeasurementType,
   MeasurementUnit,
 } from "@/types/gymos";
-import { daysBetweenKeys, dateKeyFromTimestamp } from "@/utils/date";
+import { daysBetweenKeys } from "@/utils/date";
 
 export type ChartSeriesPoint = {
   /** Measurement id of the reading this point draws. */
@@ -89,19 +90,20 @@ function evenlySpacedSeries(
   measurements: readonly Measurement[],
 ): MeasurementSeries | null {
   const valid = measurements.filter(
-    (m) => Number.isFinite(m.value) && dateKeyFromTimestamp(m.timestamp),
-  );
+    (m) => Number.isFinite(m.value) && measurementDateKey(m),
+  ).sort(compareMeasurements);
   const last = valid[valid.length - 1];
 
   if (!last) return null;
 
+  const compatible = valid.filter((m) => measurementValueIn(m, last.unit) !== null);
   return {
     unit: last.unit,
-    points: valid.map((m, index) => ({
+    points: compatible.map((m, index) => ({
       id: m.id,
-      key: dateKeyFromTimestamp(m.timestamp) as string,
-      value: m.value,
-      x: valid.length === 1 ? 0.5 : index / (valid.length - 1),
+      key: measurementDateKey(m) as string,
+      value: measurementValueIn(m, last.unit)!,
+      x: compatible.length === 1 ? 0.5 : index / (compatible.length - 1),
     })),
   };
 }
