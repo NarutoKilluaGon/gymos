@@ -502,17 +502,17 @@ export function FinishSheet({
     <Sheet visible={visible} onClose={onClose} title="Finish workout?">
       {open > 0 ? (
         <Text style={s.rowMeta}>
-          {`${open} set${open === 1 ? "" : "s"} not ticked. They won't count unless you mark them done.`}
+          {`${open} uncompleted set${open === 1 ? "" : "s"} will be left out. Only sets you marked done are saved as performed work.`}
         </Text>
       ) : (
-        <Text style={s.rowMeta}>Everything is ticked off.</Text>
+        <Text style={s.rowMeta}>Every planned set is marked done.</Text>
       )}
       <View style={s.actions}>
         {open > 0 ? (
           <>
-            <Button label="Mark all done and finish" onPress={() => onFinish("complete")} />
+            <Button label="Save completed sets" onPress={() => onFinish("keep")} />
             <Button kind="ghost" label="Drop unticked sets and finish" onPress={() => onFinish("drop")} />
-            <Button kind="ghost" label="Finish as is" onPress={() => onFinish("keep")} />
+            <Button kind="ghost" label="Mark all done and finish" onPress={() => onFinish("complete")} />
           </>
         ) : (
           <Button label="Finish" onPress={() => onFinish("keep")} />
