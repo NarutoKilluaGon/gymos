@@ -290,7 +290,8 @@ export async function resolveStage1(
           unknownSegments.push({ segment, index: i });
           resolutions.push({
             segment,
-            status: "unresolved",
+            status: "needs-input",
+            reason: scale.message,
           });
           continue;
         }

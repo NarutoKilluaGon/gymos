@@ -312,7 +312,7 @@ export function ForgeSession({
       ),
     );
     showUndoToast({
-      label: `Swapped to ${exercise.name}`,
+      message: `Swapped to ${exercise.name}`,
       onUndo: () => update(() => previous),
     });
   };
