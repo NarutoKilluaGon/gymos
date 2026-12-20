@@ -18,6 +18,7 @@ import {
   replaceRecipe,
   type SavedFood,
 } from "@/storage/repositories/saved-foods";
+import { reopenDayAsPartial } from "@/storage/repositories/nourish-day-status";
 import {
   NUTRIENT_KEYS,
   pickMicronutrients,
@@ -170,6 +171,105 @@ export function scaleEntryPatch(
       ? { timestamp: timestampForKey(options.dayKey, options.at) }
       : {}),
   };
+}
+
+export type RepeatMealPreviewItem = {
+  meal: Meal;
+  destinationDayKey: string;
+  slot: MealSlot;
+  qty: string;
+  isPossibleDuplicate: boolean;
+};
+
+/**
+ * Preview copying selected meals to `toKey`.
+ * Shows destination day, quantities, and possible duplicates.
+ * Never marks the destination day complete.
+ */
+export function previewRepeatDayMeals(
+  sourceMeals: readonly Meal[],
+  existingDestinationMeals: readonly Meal[],
+  toKey: string,
+): RepeatMealPreviewItem[] {
+  const existingKeys = new Set(
+    existingDestinationMeals.map((m) =>
+      `${m.name.trim().toLocaleLowerCase()}|${slotOfMeal(m)}`,
+    ),
+  );
+
+  return sourceMeals.map((meal) => {
+    const slot = slotOfMeal(meal);
+    const dupKey = `${meal.name.trim().toLocaleLowerCase()}|${slot}`;
+    return {
+      meal,
+      destinationDayKey: toKey,
+      slot,
+      qty: meal.qty ?? "1 serving",
+      isPossibleDuplicate: existingKeys.has(dupKey),
+    };
+  });
+}
+
+/**
+ * Copy only selected meals to another day, preserving slots and confidence.
+ * Explicitly reopens/leaves the destination day as `partial` (never marks it complete).
+ */
+export async function copySelectedMeals(
+  selectedMeals: readonly Meal[],
+  toKey: string,
+): Promise<Meal[]> {
+  if (selectedMeals.length === 0) return [];
+  const created = await repeatDay(selectedMeals, toKey);
+  await reopenDayAsPartial(toKey);
+  return created;
+}
+
+/**
+ * Save a personal household portion (e.g. "My katori") for future logging.
+ * Stores known grams/ml when provided, otherwise marks it as an estimated serving.
+ * Editing a personal portion affects future uses only — never past diary entries.
+ */
+export async function savePersonalPortion(input: {
+  name: string;
+  label: string;
+  servingMassG?: number;
+  servingVolumeMl?: number;
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  confidence?: number;
+}): Promise<SavedFood> {
+  const hasMeasure =
+    (typeof input.servingMassG === "number" && input.servingMassG > 0) ||
+    (typeof input.servingVolumeMl === "number" && input.servingVolumeMl > 0);
+
+  return addSavedFood(
+    input.name.trim(),
+    {
+      calories: input.calories,
+      protein: input.protein,
+      carbs: input.carbs,
+      fat: input.fat,
+    },
+    undefined,
+    {
+      qty: input.label.trim() || "1 serving",
+      basis: {
+        kind: "per_serving",
+        label: input.label.trim() || "1 serving",
+        ...(input.servingMassG ? { servingMassG: input.servingMassG } : {}),
+        ...(input.servingVolumeMl
+          ? { servingVolumeMl: input.servingVolumeMl }
+          : {}),
+      },
+      confidence: input.confidence ?? (hasMeasure ? 0.85 : 0.6),
+      provenance: {
+        category: "user_entered",
+        portionQuality: hasMeasure ? "measured_serving" : "user_estimate",
+      },
+    },
+  );
 }
 
 /** Copy one day's entries onto another day, keeping slots and times. */
