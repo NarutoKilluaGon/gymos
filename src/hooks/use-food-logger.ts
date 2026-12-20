@@ -156,7 +156,7 @@ export function useFoodLogger(input: {
         }),
       });
     },
-    [filled, snapshot],
+    [filled, setReview, snapshot],
   );
 
   /** Returns true when the text was handled (so the caller can clear it). */
@@ -317,7 +317,7 @@ export function useFoodLogger(input: {
 
       return true;
     },
-    [busy, filled, onCardioText, saved, snapshot],
+    [busy, filled, onCardioText, saved, setReview, snapshot],
   );
 
   const retrySegment = useCallback(
@@ -384,7 +384,7 @@ export function useFoodLogger(input: {
         return { ...prev, stagedSegments: nextStaged, items: nextItems };
       });
     },
-    [],
+    [setReview],
   );
 
   const removeStagedSegment = useCallback(
@@ -396,7 +396,7 @@ export function useFoodLogger(input: {
         return { ...prev, stagedSegments: nextStaged, items: nextItems };
       });
     },
-    [],
+    [setReview],
   );
 
   const openManual = useCallback(

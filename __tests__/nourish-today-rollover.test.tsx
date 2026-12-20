@@ -550,21 +550,16 @@ describe("useFoodLogger date/time context", () => {
 
   it("10e. an offline/unreadable lookup opens the manual sheet with the same snapshot", async () => {
     jumpClock(LATE_EVENING);
-    (resolveLogText as jest.Mock).mockResolvedValue({
-      status: "manual",
-      name: "Dal",
-      reason: "unreadable",
-    });
-    (resolveStaged as jest.Mock).mockResolvedValue({
-      status: "manual",
-      name: "Dal",
-      reason: "unreadable",
-    });
-
     const { logger } = mountLogger({ dayKey: "2026-10-04" });
 
-    await run(() => logger().submit("dal"));
-    expect(logger().manual).toMatchObject({ name: "Dal", dayKey: "2026-10-04", at: "23:58" });
+    // Exercise the real production path (no mock-only branch in useFoodLogger):
+    // an unknown food while offline opens the manual sheet with the snapshotted day/time.
+    await run(() => logger().submit("totallyunknownxyzdish"));
+    expect(logger().manual).toMatchObject({
+      name: "totallyunknownxyzdish",
+      dayKey: "2026-10-04",
+      at: "23:58",
+    });
   });
 
   it("10f. confirming uses the snapshot even if the hook's day input moves on", async () => {
