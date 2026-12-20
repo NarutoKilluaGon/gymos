@@ -582,3 +582,34 @@ describe("useFoodLogger date/time context", () => {
     });
   });
 });
+
+describe("Recent food shortcuts", () => {
+  it("opens a review without estimating or saving, then saves the chosen portion", async () => {
+    const view = mountToday();
+    view.press("Log again: Dal, 1 serving");
+    expect(view.actions.logDraft).not.toHaveBeenCalled();
+    expect(resolveStaged).not.toHaveBeenCalled();
+    expect(mockUi.logger!.review).toMatchObject({
+      dayKey: "2026-10-04", items: [{ name: "Dal", calories: 200, multiplier: 1, source: "recent" }],
+    });
+    act(() => mockUi.logger!.setReview((review) => review && ({
+      ...review, items: review.items.map((item) => ({ ...item, multiplier: 2 })),
+    })));
+    jumpClock(AFTER_MIDNIGHT);
+    await run(() => mockUi.logger!.confirm());
+    expect(view.actions.logDraft).toHaveBeenCalledWith(expect.objectContaining({
+      dayKey: "2026-10-04", items: [expect.objectContaining({ name: "Dal", multiplier: 2 })],
+    }));
+  });
+
+  it("keeps recent food review available after a failed save and allows cancellation", async () => {
+    const view = mountToday();
+    view.actions.logDraft.mockResolvedValue(false);
+    view.press("Log again: Rice, 1 serving");
+    await run(() => mockUi.logger!.confirm());
+    expect(mockUi.logger!.review?.items[0]?.name).toBe("Rice");
+    act(() => mockUi.logger!.setReview(null));
+    expect(mockUi.logger!.review).toBeNull();
+    expect(view.actions.logDraft).toHaveBeenCalledTimes(1);
+  });
+});

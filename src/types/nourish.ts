@@ -48,7 +48,7 @@ export type CardioLog = {
 };
 export type CardioMap = Record<string, CardioLog[]>;
 
-export type DraftSource = "saved" | "catalog" | "ai" | "local" | "manual";
+export type DraftSource = "recent" | "saved" | "catalog" | "ai" | "local" | "manual";
 
 /** One food in the "check before saving" list. Nutrition is for the stated
  *  `qty`; `multiplier` (the ×0.25 stepper) scales it on save. */

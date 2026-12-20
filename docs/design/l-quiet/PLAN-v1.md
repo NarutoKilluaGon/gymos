@@ -1,5 +1,13 @@
 # GymOS v1 Architecture & Implementation Plan (`docs/design/l-quiet/PLAN-v1.md`)
 
+## Faster food logging update — 2026-12-20
+
+- Nutrition Today and Home's food sheet show up to six recent individual foods, with portion and calories visible. Tap a food to open the existing portion review, then confirm to save. No estimation request is needed.
+- Choices come from the last 30 days up to the selected diary day. Keep the latest entry for each food name and portion; exclude entries with missing macros and combined meals (available through Saved).
+- Reuse the original nutrients and confidence. Confirming creates a new entry; editing its portion does not alter history. The destination day is captured when review opens, including across midnight.
+- Hide the shortcuts while typing in Nutrition. Home no longer opens the keyboard automatically, leaving shortcuts visible first.
+- This improves the known-food path; it does not replace free-text logging, Saved meals, or manual entry. No claim of measured speed or retention improvement until user testing.
+
 ## Progress feedback update — 2026-12-20
 
 - **Weight trends:** use the median of slopes between recent daily readings, instead of only the first and last readings. Require 6 distinct weigh-in days spanning at least 14 calendar days within the last 28 days, including a reading in the last 7 days. These are product evidence gates, not clinical thresholds. One unusual reading has less influence; insufficient or stale data shows an explanation.

@@ -152,7 +152,9 @@ export const FoodItemCard = memo(function FoodItemCard({
             >
               {isLoading
                 ? "Estimating…"
-                : isMatched
+                : item.source === "recent" && !isNeedsInput
+                  ? "Previous log"
+                  : isMatched
                   ? "Matched"
                   : isEstimated
                     ? (isLowConfidence ? "Check this" : "Estimated")

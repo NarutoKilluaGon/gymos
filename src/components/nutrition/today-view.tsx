@@ -43,6 +43,8 @@ import {
 } from "@/components/nutrition/nourish-ui";
 import { accentOutline, Q } from "@/constants/quiet";
 import { N, NSerif } from "@/constants/nourish-theme";
+import { RecentFoods } from "@/components/nutrition/recent-foods";
+import { recentFoods, recentFoodToDraft } from "@/services/nourish/recent-foods";
 import { useFoodLogger } from "@/hooks/use-food-logger";
 import type { useNourish } from "@/hooks/use-nourish";
 import { useTodayKey } from "@/hooks/use-today-key";
@@ -288,6 +290,10 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
     save: actions.logDraft,
     onCardioText: openCardio,
   });
+
+  const recent = useMemo(() => recentFoods(
+    records ? [...records.values()].flatMap((record) => record.meals) : [], dayKey,
+  ), [records, dayKey]);
 
   const suggestions = useMemo<Suggestion[]>(() => {
     if (!data || !day || !ideasOpen) return [];
@@ -711,6 +717,12 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
           },
         ]}
       >
+        {input.trim() === "" && !keyboardOpen && (
+          <RecentFoods foods={recent} disabled={logger.busy} onSelect={(food) => {
+            tap();
+            logger.openReview([recentFoodToDraft(food)], { notice: "From your previous log. Check the portion before saving." });
+          }} />
+        )}
         {/* Quick action links row */}
         <View style={s.dockLinks}>
           <Pressable
@@ -1259,6 +1271,8 @@ const s = StyleSheet.create({
   },
   dockLinks: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    rowGap: 8,
     alignItems: "center",
     gap: 18,
     marginBottom: 12,
