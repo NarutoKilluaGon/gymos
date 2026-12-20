@@ -129,7 +129,10 @@ export function savedFoodToDraft(saved: SavedFood): DraftItem {
     carbs: number(saved.carbs),
     fat: number(saved.fat),
     ...pickMicronutrients(saved),
-    confidence: CONFIDENCE.saved,
+    confidence:
+      typeof saved.confidence === "number" && Number.isFinite(saved.confidence)
+        ? saved.confidence
+        : CONFIDENCE.saved,
     multiplier: 1,
     source: "saved",
   };

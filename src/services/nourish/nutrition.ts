@@ -80,6 +80,46 @@ export function confidenceLabel(confidence: number): ConfidenceLabel {
   return { color: Q.color.mute, label: "rough guess" };
 }
 
+/** Understandable qualitative label for a persisted food source category. */
+export function sourceDisplayLabel(
+  provenance?: { category?: string; portionQuality?: string } | null,
+): string {
+  const category = provenance?.category ?? "unknown";
+  const base = (() => {
+    switch (category) {
+      case "product_label":
+        return "Product label";
+      case "food_database":
+        return "Food database";
+      case "user_entered":
+        return "User entered";
+      case "recipe_calculation":
+        return "Recipe";
+      case "ai_estimate":
+        return "Estimated";
+      default:
+        return "Unknown";
+    }
+  })();
+
+  if (provenance?.portionQuality === "user_estimate" && category !== "ai_estimate") {
+    return `${base} · Estimated portion`;
+  }
+  return base;
+}
+
+/** Qualitative uncertainty indicator (replaces heuristic ± kcal claims). */
+export function qualitativeUncertainty(
+  confidence?: number,
+): "sourced" | "estimated" | "rough estimate" | "unknown" {
+  if (typeof confidence !== "number" || !Number.isFinite(confidence)) {
+    return "unknown";
+  }
+  if (confidence >= 0.8) return "sourced";
+  if (confidence >= 0.5) return "estimated";
+  return "rough estimate";
+}
+
 export function parseSplit(split: SplitKey): {
   carbPct: number;
   fatPct: number;

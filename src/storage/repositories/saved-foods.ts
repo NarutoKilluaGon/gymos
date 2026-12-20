@@ -152,10 +152,23 @@ export async function replaceRecipe(
     Micronutrients,
   ingredients?: readonly DraftItem[],
   servings?: number,
+  extras?: {
+    confidence?: number;
+    provenance?: FoodProvenance;
+    basis?: NutritionBasis;
+    cookedWeightG?: number;
+    nutrientCoverage?: NutrientCoverageMap;
+  },
 ): Promise<SavedFood> {
   return savedFoodsMutex.runExclusive(async () => {
     const existing = await readSavedFoodsUnlocked();
     const key = normalizeFoodName(name);
+    const previous = existing.find(
+      (entry) => entry.recipe && normalizeFoodName(entry.name) === key,
+    );
+
+    const recipeGroupId = previous?.recipeGroupId ?? previous?.id ?? createId();
+    const recipeVersion = previous ? (previous.recipeVersion ?? 1) + 1 : 1;
 
     const recipe: SavedFood = {
       id: createId(),
@@ -163,10 +176,23 @@ export async function replaceRecipe(
       ...macros,
       qty: "1 serving",
       recipe: true,
+      recipeGroupId,
+      recipeVersion,
       ...(ingredients && ingredients.length > 0
         ? { ingredients: [...ingredients] }
         : {}),
       ...(servings !== undefined ? { servings } : {}),
+      ...(extras?.confidence !== undefined
+        ? { confidence: extras.confidence }
+        : {}),
+      ...(extras?.provenance ? { provenance: extras.provenance } : {}),
+      ...(extras?.basis ? { basis: extras.basis } : {}),
+      ...(extras?.cookedWeightG !== undefined
+        ? { cookedWeightG: extras.cookedWeightG }
+        : {}),
+      ...(extras?.nutrientCoverage
+        ? { nutrientCoverage: extras.nutrientCoverage }
+        : {}),
       createdAt: new Date().toISOString(),
     };
 

@@ -302,7 +302,10 @@ export async function logSavedMeal(
       ),
       slot,
       ...(qty ? { qty } : {}),
-      confidence: 0.9,
+      // Preserve saved confidence & provenance; never upgrade an estimate to 0.9.
+      ...(typeof saved.confidence === "number" && Number.isFinite(saved.confidence)
+        ? { confidence: saved.confidence }
+        : {}),
       timestamp,
     },
   ]);
@@ -312,7 +315,14 @@ export async function logSavedMeal(
 export function recipePerServing(
   items: readonly DraftItem[],
   servings: number,
-): Omit<DraftItem, "name" | "qty" | "multiplier" | "source"> {
+): Omit<DraftItem, "name" | "qty" | "multiplier" | "source"> & {
+  provenance: {
+    category: "recipe_calculation" | "ai_estimate";
+    assumptions?: string[];
+    portionQuality: "user_estimate" | "unknown";
+  };
+  nutrientCoverage: Partial<Record<import("@/types/gymos").MicronutrientKey, "known" | "unknown" | "partial">>;
+} {
   const safeServings = servings > 0 ? servings : 1;
   const totals = computeMealTotals(
     items.map((item) => ({
@@ -339,27 +349,76 @@ export function recipePerServing(
     }
   }
 
+  // Track nutrient coverage per micronutrient across ingredients (never turn missing into 0).
+  const nutrientCoverage: Partial<Record<import("@/types/gymos").MicronutrientKey, "known" | "unknown" | "partial">> = {};
+  for (const key of NUTRIENT_KEYS) {
+    if (key === "calories" || key === "protein" || key === "carbs" || key === "fat") continue;
+    const presentCount = items.filter(
+      (item) => typeof item[key] === "number" && Number.isFinite(item[key]),
+    ).length;
+    if (presentCount === 0) {
+      nutrientCoverage[key] = "unknown";
+    } else if (presentCount < items.length) {
+      nutrientCoverage[key] = "partial";
+    } else {
+      nutrientCoverage[key] = "known";
+    }
+  }
+
+  const hasEstimatedIngredient = items.some(
+    (item) => item.source === "ai" || item.confidence < 0.8,
+  );
+  const minConfidence =
+    items.length > 0
+      ? Math.min(0.85, ...items.map((item) => item.confidence))
+      : 0;
+
   return {
     calories: 0,
     protein: 0,
     carbs: 0,
     fat: 0,
     ...perServing,
-    confidence: Math.min(0.85, ...items.map((item) => item.confidence)),
+    confidence: minConfidence,
+    provenance: {
+      category: hasEstimatedIngredient ? "ai_estimate" : "recipe_calculation",
+      ...(hasEstimatedIngredient
+        ? { assumptions: ["Estimated recipe (contains estimated ingredients)"] }
+        : {}),
+      portionQuality: "unknown",
+    },
+    nutrientCoverage,
   };
 }
 
-/** Save (or replace) a recipe as a per-serving saved food with ingredients stored. */
+/** Save (or replace) a recipe as a versioned per-serving saved food with
+ *  ingredients, derived confidence, provenance, and nutrient coverage preserved. */
 export async function saveRecipe(
   name: string,
   items: readonly DraftItem[],
   servings: number,
+  options?: { cookedWeightG?: number },
 ): Promise<SavedFood> {
-  const { confidence, ...nutrition } = recipePerServing(items, servings);
-
-  void confidence;
+  const { confidence, provenance, nutrientCoverage, ...nutrition } =
+    recipePerServing(items, servings);
 
   // One atomic repository operation: a failed save keeps the old recipe.
-  return replaceRecipe(name, nutrition, items, servings);
+  return replaceRecipe(name, nutrition, items, servings, {
+    confidence,
+    provenance,
+    nutrientCoverage,
+    ...(options?.cookedWeightG !== undefined && options.cookedWeightG > 0
+      ? {
+          cookedWeightG: options.cookedWeightG,
+          basis: {
+            kind: "per_serving",
+            servingMassG:
+              servings > 0 ? options.cookedWeightG / servings : options.cookedWeightG,
+            label: "1 serving (cooked)",
+            state: "cooked",
+          },
+        }
+      : {}),
+  });
 }
 
