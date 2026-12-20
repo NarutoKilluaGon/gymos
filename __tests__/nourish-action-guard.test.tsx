@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createElement } from "react";
-import { AppState } from "react-native";
+import { Alert, AppState } from "react-native";
 
 import { TodayView } from "@/components/nutrition/today-view";
 import { useNourish } from "@/hooks/use-nourish";
@@ -363,8 +363,17 @@ describe("TodayView Repeat pill", () => {
 
     mockAddMeals.mockImplementationOnce(() => write.promise);
 
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
     press("Repeat yesterday");
-    press("Repeat yesterday");
+    const buttons = alertSpy.mock.calls[0]?.[2];
+    const copyBtn = buttons?.find((b) => b.text === "Copy meals");
+    expect(copyBtn).toBeDefined();
+
+    // Rapid double-tap on the preview confirm button copies yesterday once.
+    act(() => {
+      copyBtn?.onPress?.();
+      copyBtn?.onPress?.();
+    });
 
     expect(mockAddMeals).toHaveBeenCalledTimes(1);
 
@@ -374,5 +383,6 @@ describe("TodayView Repeat pill", () => {
     await settle();
 
     expect(mockAddMeals).toHaveBeenCalledTimes(1);
+    alertSpy.mockRestore();
   });
 });
