@@ -68,6 +68,32 @@ export function totalsFor(meals: readonly Meal[]): DayTotals {
   return totals;
 }
 
+export type MicroCoverage = Record<
+  "fiber" | "sodium" | "calcium" | "iron",
+  "known" | "partial" | "unknown"
+>;
+
+/** Distinguish known zero from unknown and partial micronutrient coverage. */
+export function nutrientCoverageFor(meals: readonly Meal[]): MicroCoverage {
+  const keys = ["fiber", "sodium", "calcium", "iron"] as const;
+  const out = {} as MicroCoverage;
+
+  for (const key of keys) {
+    if (meals.length === 0) {
+      out[key] = "unknown";
+      continue;
+    }
+    const knownCount = meals.filter(
+      (meal) => typeof meal[key] === "number" && Number.isFinite(meal[key]),
+    ).length;
+    if (knownCount === 0) out[key] = "unknown";
+    else if (knownCount < meals.length) out[key] = "partial";
+    else out[key] = "known";
+  }
+
+  return out;
+}
+
 export type ConfidenceLabel = {
   color: string;
   label: "solid" | "estimate" | "rough guess";

@@ -1,13 +1,21 @@
+import { getEffectiveTargetForDate } from "@/services/data-contract";
 import {
   confidenceOf,
   dayBudget,
   totalsFor,
   type DayTotals,
 } from "@/services/nourish/nutrition";
+import { resolveDiaryDayStatus } from "@/storage/repositories/nourish-day-status";
 import { slotOfMeal } from "@/services/nourish/slots";
 import { groupIntoOccasions } from "@/services/nourish/timeline-occasions";
 import { MEAL_SLOTS, type Meal, type MealSlot } from "@/types/gymos";
-import type { DayFeel, FeelMap, NourishSettings } from "@/types/nourish";
+import type {
+  DayFeel,
+  DiaryDayMeta,
+  DiaryDayStatus,
+  FeelMap,
+  NourishSettings,
+} from "@/types/nourish";
 import {
   addDaysToKey,
   dateFromKey,
@@ -28,6 +36,8 @@ export type DayView = {
   /** Null when nothing was logged that day. */
   totals: DayTotals | null;
   budget: number;
+  /** Explicit completion status: unlogged | partial | complete. */
+  status: DiaryDayStatus;
 };
 
 export function groupMealsByDay(
@@ -68,29 +78,93 @@ export function buildRecords(
   return records;
 }
 
-/** The last `count` days ending at `todayKey`, oldest first. */
+/** The last `count` days ending at `todayKey`, oldest first.
+ *  Uses historical targets effective on each date when `targetHistory` exists. */
 export function recentDays(
   count: number,
   todayKey: string,
   records: ReadonlyMap<string, DayRecord>,
-  settings: Pick<NourishSettings, "kcal" | "cardioReturn">,
+  settings: Pick<NourishSettings, "kcal" | "cardioReturn"> &
+    Partial<Pick<NourishSettings, "protein" | "split" | "weeklyRate" | "targetHistory">>,
+  dayStatusMap?: Readonly<Record<string, DiaryDayMeta>>,
 ): DayView[] {
   const days: DayView[] = [];
 
   for (let back = count - 1; back >= 0; back--) {
     const key = addDaysToKey(todayKey, -back);
     const record = records.get(key) ?? null;
-    const logged = record !== null && record.meals.length > 0;
+    const mealCount = record ? record.meals.length : 0;
+    const logged = mealCount > 0;
+    const status = resolveDiaryDayStatus(dayStatusMap?.[key], mealCount);
+
+    const effective = settings.targetHistory
+      ? getEffectiveTargetForDate(
+          {
+            kcal: settings.kcal,
+            protein: settings.protein ?? 0,
+            split: settings.split ?? "45,25",
+            cardioReturn: settings.cardioReturn,
+            weeklyRate: settings.weeklyRate ?? 0,
+            fallbackWeightKg: 70,
+            prefs: "",
+            changeLog: [],
+            targetHistory: settings.targetHistory,
+          },
+          key,
+        )
+      : settings;
 
     days.push({
       key,
       record,
       totals: logged && record ? totalsFor(record.meals) : null,
-      budget: dayBudget(settings, record?.cardioKcal ?? 0),
+      budget: dayBudget(
+        { kcal: effective.kcal, cardioReturn: effective.cardioReturn },
+        record?.cardioKcal ?? 0,
+      ),
+      status,
     });
   }
 
   return days;
+}
+
+/**
+ * Separate complete-day intake averages from partial and unlogged days.
+ * Partial days (e.g. breakfast-only) never masquerade as low-intake days;
+ * empty days are missing, not zero.
+ */
+export function summarizeCompleteDays(days: readonly DayView[]): {
+  completeCount: number;
+  partialCount: number;
+  unloggedCount: number;
+  averageCalories: number | null;
+  averageProtein: number | null;
+} {
+  const complete = days.filter((d) => d.status === "complete" && d.totals !== null);
+  const partialCount = days.filter((d) => d.status === "partial").length;
+  const unloggedCount = days.filter((d) => d.status === "unlogged").length;
+
+  if (complete.length === 0) {
+    return {
+      completeCount: 0,
+      partialCount,
+      unloggedCount,
+      averageCalories: null,
+      averageProtein: null,
+    };
+  }
+
+  const totalCalories = complete.reduce((s, d) => s + (d.totals?.calories ?? 0), 0);
+  const totalProtein = complete.reduce((s, d) => s + (d.totals?.protein ?? 0), 0);
+
+  return {
+    completeCount: complete.length,
+    partialCount,
+    unloggedCount,
+    averageCalories: Math.round(totalCalories / complete.length),
+    averageProtein: Math.round(totalProtein / complete.length),
+  };
 }
 
 /** Days from the first logged day through today, inclusive (0 if none). */
