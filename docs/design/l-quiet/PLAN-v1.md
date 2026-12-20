@@ -1,5 +1,13 @@
 # GymOS v1 Architecture & Implementation Plan (`docs/design/l-quiet/PLAN-v1.md`)
 
+## Home hierarchy update — 2026-12-20
+
+- Put today's workout and nutrition in two clear surface cards above secondary activity rows. Move the editable North Star below daily actions and reduce its headline size. The daily-use screen prioritizes doing; the goal remains available as context.
+- Home's Log meal and first-meal checklist action open the shared food sheet directly. Saving refreshes Home totals, recent activity, and logged-day indicators without navigating away.
+- Show protein alongside calories. Use the shared nutrition defaults while settings load. Recent meals use their saved timestamps rather than an invented current time.
+- Give module actions a minimum 44-point height and explicit accessibility labels. The module title opens its full page separately from its logging action.
+- Keep the existing warm palette and module accents; use spacing and hierarchy rather than extra effects. Phone-device validation is still required.
+
 ## Faster food logging update — 2026-12-20
 
 - Nutrition Today and Home's food sheet show up to six recent individual foods, with portion and calories visible. Tap a food to open the existing portion review, then confirm to save. No estimation request is needed.

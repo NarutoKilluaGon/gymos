@@ -26,6 +26,8 @@ import { ModuleRow } from "@/components/ds/module-row";
 import { PressableScale } from "@/components/ds/pressable-scale";
 import { TextLinkBar } from "@/components/ds/text-link";
 import { WeekStrip } from "@/components/ds/week-strip";
+import { LogFoodSheet } from "@/components/nutrition/log-food-sheet";
+import { DEFAULT_SETTINGS } from "@/services/nourish/targets";
 import { CardioSheet } from "@/components/nutrition/more-sheets";
 import { ExportSheet } from "@/components/hub/export-sheet";
 import { JournalSheet } from "@/components/quick-add/journal-sheet";
@@ -130,6 +132,8 @@ export default function HomeScreen() {
   const { unit: weightUnit } = useWeightUnit();
   const todayKey = useTodayKey();
 
+  const [foodSheetOpen, setFoodSheetOpen] = useState(false);
+  const [homeRevision, setHomeRevision] = useState(0);
   const [water, setWater] = useState(DEFAULT_WATER);
   const [northStar, setNorthStar] = useState<NorthStar | null>(null);
   const [activeWorkout, setActiveWorkout] =
@@ -256,7 +260,9 @@ export default function HomeScreen() {
       return () => {
         cancelled = true;
       };
-    }, [todayKey]),
+    // A local save refreshes the whole snapshot while Home remains focused.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [todayKey, homeRevision]),
   );
 
   async function refreshLoggedDays() {
@@ -378,7 +384,7 @@ export default function HomeScreen() {
     workoutDone: Boolean(finishedWorkout),
     isRestDay,
     caloriesEaten: macros.calories,
-    calorieTarget: calorieTarget ?? 2258,
+    calorieTarget: calorieTarget ?? DEFAULT_SETTINGS.kcal,
     proteinEaten: macros.protein,
     proteinTarget,
     steps,
@@ -409,10 +415,7 @@ export default function HomeScreen() {
       type: "meal",
       title: displayName(m.name || "Meal"),
       subtitle: `${formatNumber(Math.round(m.calories ?? 0))} kcal · ${formatNumber(Math.round(m.protein ?? 0))}g protein`,
-      timestamp:
-        (m as { loggedAt?: string; createdAt?: string }).loggedAt ??
-        (m as { createdAt?: string }).createdAt ??
-        new Date().toISOString(),
+      timestamp: m.timestamp,
     });
   });
 
@@ -502,52 +505,9 @@ export default function HomeScreen() {
           </View>
         </View>
 
-        {/* 2. North Star Hero — with a goal set, the whole block is one tap
-            target that opens the editor prefilled. With no goal, the create
-            card below owns the only "set" affordance, so this block stays
-            non-interactive and no two controls share an accessibility label. */}
         <View style={styles.heroSection}>
-          {northStar ? (
-            <PressableScale
-              onPress={() => setNorthStarOpen(true)}
-              accessibilityRole="button"
-              accessibilityLabel="Edit your North Star"
-            >
-              <View style={styles.northStarHeader}>
-                <View style={styles.northStarLabelRow}>
-                  <Star size={15} color={Q.accent.brass} fill={Q.accent.brass} />
-                  <Text style={styles.northStarLabel}>North star</Text>
-                </View>
-
-                <Text style={styles.northStarEditHint}>Edit</Text>
-              </View>
-
-              <Text style={styles.northStarGoal}>{northStar.title}</Text>
-            </PressableScale>
-          ) : (
-            <>
-              <View style={styles.northStarHeader}>
-                <View style={styles.northStarLabelRow}>
-                  <Star size={15} color={Q.accent.brass} fill={Q.accent.brass} />
-                  <Text style={styles.northStarLabel}>North star</Text>
-                </View>
-              </View>
-
-              <Text style={styles.northStarGoal}>Set your North Star</Text>
-            </>
-          )}
-
+          <Text style={styles.todayTitle}>Today</Text>
           <Text style={styles.summarySentence}>{summarySentence}</Text>
-
-          {!northStar ? (
-            <View style={styles.northStarEmptyCard}>
-              <NorthStarSetupCard
-                open={northStarOpen}
-                onOpenChange={setNorthStarOpen}
-                onCreated={handleNorthStarSaved}
-              />
-            </View>
-          ) : null}
         </View>
 
         {/* 3. Week Strip */}
@@ -564,6 +524,7 @@ export default function HomeScreen() {
           {enabled.workouts && (
             <ModuleRow
               title="Forge"
+              style={styles.focusRow}
               accent={Q.accent.ember}
               subtitle={forgeSubtitle}
               action={forgeAction}
@@ -576,16 +537,18 @@ export default function HomeScreen() {
           {enabled.nutrition && (
             <ModuleRow
               title="Nourish"
+              style={styles.focusRow}
+              detail={`${Math.round(macros.protein)} of ${proteinTarget ?? DEFAULT_SETTINGS.protein} g protein`}
               accent={Q.accent.sage}
-              subtitle={`${Math.round(macros.calories).toLocaleString()} of ${(calorieTarget ?? 2258).toLocaleString()} kcal`}
+              subtitle={`${Math.round(macros.calories).toLocaleString()} of ${(calorieTarget ?? DEFAULT_SETTINGS.kcal).toLocaleString()} kcal`}
               action={{
                 label: "Log meal",
                 variant: "outline",
-                onPress: () => router.push("/nutrition"),
+                onPress: () => setFoodSheetOpen(true),
               }}
               progress={{
                 value: Math.round(macros.calories),
-                target: calorieTarget ?? 2258,
+                target: calorieTarget ?? DEFAULT_SETTINGS.kcal,
                 color: Q.accent.sage,
                 overColor: Q.accent.red,
                 showTargetTick: true,
@@ -594,6 +557,10 @@ export default function HomeScreen() {
             />
           )}
 
+        </View>
+
+        <View style={styles.activityModules}>
+          <Text style={styles.activityHeading}>Daily activity</Text>
           {/* Move */}
           <ModuleRow
             title="Move"
@@ -685,6 +652,51 @@ export default function HomeScreen() {
           ]}
         />
 
+        {/* Long-term direction stays editable below the daily actions. */}
+        <View style={styles.goalSection}>
+          {northStar ? (
+            <PressableScale
+              onPress={() => setNorthStarOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Edit your North Star"
+            >
+              <View style={styles.northStarHeader}>
+                <View style={styles.northStarLabelRow}>
+                  <Star size={15} color={Q.accent.brass} fill={Q.accent.brass} />
+                  <Text style={styles.northStarLabel}>North star</Text>
+                </View>
+
+                <Text style={styles.northStarEditHint}>Edit</Text>
+              </View>
+
+              <Text style={styles.northStarGoal}>{northStar.title}</Text>
+            </PressableScale>
+          ) : (
+            <>
+              <View style={styles.northStarHeader}>
+                <View style={styles.northStarLabelRow}>
+                  <Star size={15} color={Q.accent.brass} fill={Q.accent.brass} />
+                  <Text style={styles.northStarLabel}>North star</Text>
+                </View>
+              </View>
+
+              <Text style={styles.northStarGoal}>Set your North Star</Text>
+            </>
+          )}
+
+
+          {!northStar ? (
+            <View style={styles.northStarEmptyCard}>
+              <NorthStarSetupCard
+                open={northStarOpen}
+                onOpenChange={setNorthStarOpen}
+                onCreated={handleNorthStarSaved}
+              />
+            </View>
+          ) : null}
+        </View>
+
+
         {showExportNudge && (
           <Pressable
             onPress={() => setExportSheetOpen(true)}
@@ -705,7 +717,7 @@ export default function HomeScreen() {
               mealsCount={meals.length}
               hasWorkout={Boolean(finishedWorkout || activeWorkout)}
               waterMl={water * 1000}
-              onLogMeal={() => router.push("/nutrition")}
+              onLogMeal={() => setFoodSheetOpen(true)}
               onStartWorkout={handleWorkoutStart}
               onAddWater={() => void handleWaterAdd(0.25)}
               onDismiss={handleDismissChecklist}
@@ -733,6 +745,16 @@ export default function HomeScreen() {
       </ScrollView>
 
       {/* Sheets & Modals */}
+      {foodSheetOpen && (
+        <LogFoodSheet
+          visible
+          onClose={() => setFoodSheetOpen(false)}
+          onLogged={() => {
+            setHomeRevision((revision) => revision + 1);
+            showToast("Meal logged", "success");
+          }}
+        />
+      )}
       <BodySheet
         visible={bodySheetOpen}
         weightUnit={weightUnit}
@@ -854,9 +876,30 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: Q.color.mute,
   },
-  heroSection: {
-    marginTop: 34,
+  heroSection: { marginTop: 22 },
+  todayTitle: {
+    fontFamily: Q.font.displayMedium,
+    fontSize: 38,
+    lineHeight: 44,
+    letterSpacing: -1,
+    color: Q.color.ink,
   },
+  goalSection: {
+    marginTop: 26,
+    paddingTop: 20,
+    borderTopWidth: 1,
+    borderTopColor: Q.color.line,
+  },
+  focusRow: {
+    backgroundColor: Q.color.surface,
+    borderWidth: 1,
+    borderColor: Q.color.line,
+    borderRadius: 18,
+    paddingHorizontal: 18,
+    paddingVertical: 18,
+    marginBottom: 12,
+  },
+  activityModules: { marginTop: 12 },
   northStarHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -882,11 +925,11 @@ const styles = StyleSheet.create({
   },
   northStarGoal: {
     fontFamily: Q.font.displayMedium,
-    fontSize: 50,
+    fontSize: 22,
     fontWeight: "500",
     color: Q.color.ink,
-    letterSpacing: -1.5,
-    lineHeight: 52,
+    letterSpacing: -0.4,
+    lineHeight: 28,
     marginTop: 10,
     fontVariant: ["tabular-nums"],
   },
@@ -895,8 +938,8 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     color: Q.color.mute,
     fontFamily: Q.font.sansRegular,
-    marginTop: 12,
-    maxWidth: 300,
+    marginTop: 6,
+    maxWidth: 440,
   },
   weekStrip: {
     marginTop: 24,

@@ -1,6 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createElement } from "react";
 
+import { router } from "expo-router";
+import { getDailyMacroTotals, getTodayMeals } from "@/storage/repositories/meals";
 import HomeScreen from "@/app/index";
 import { getNorthStar, saveNorthStar } from "@/storage/repositories/north-star";
 import type { NorthStar } from "@/types/gymos";
@@ -19,6 +21,10 @@ jest.mock("expo-router", () => {
     useFocusEffect: (callback: () => void) => useEffect(callback, [callback]),
   };
 });
+let mockFoodSheet: { visible: boolean; onClose: () => void; onLogged: () => void } | undefined;
+jest.mock("@/components/nutrition/log-food-sheet", () => ({
+  LogFoodSheet: (props: typeof mockFoodSheet) => { mockFoodSheet = props; return null; },
+}));
 jest.mock("@/utils/toast", () => ({ showToast: jest.fn(), showUndoToast: jest.fn() }));
 jest.mock("@/contexts/modules-context", () => ({
   useModules: () => ({ enabled: { workouts: true, nutrition: true } }),
@@ -208,4 +214,25 @@ describe("Home's North Star is editable", () => {
 
     expect(texts(mounted)).toContain("Waist 20 in");
   });
+});
+
+
+it("logs food on Home and refreshes totals without navigating away", async () => {
+  (router.push as jest.Mock).mockClear();
+  mounted = await renderHome();
+  await press(mounted, "Log meal");
+  expect(mockFoodSheet?.visible).toBe(true);
+  expect(router.push).not.toHaveBeenCalled();
+
+  (getDailyMacroTotals as jest.Mock).mockResolvedValueOnce({ calories: 420, protein: 24, carbs: 60, fat: 10 });
+  (getTodayMeals as jest.Mock).mockResolvedValueOnce([{
+    id: "sample", name: "Oats", calories: 420, protein: 24, timestamp: new Date().toISOString(),
+  }]);
+  await act(async () => {
+    mockFoodSheet!.onClose();
+    mockFoodSheet!.onLogged();
+  });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  expect(texts(mounted).some((text) => text.startsWith("420 of "))).toBe(true);
+  expect(texts(mounted).some((text) => text.startsWith("24 of ") && text.endsWith("g protein"))).toBe(true);
 });
