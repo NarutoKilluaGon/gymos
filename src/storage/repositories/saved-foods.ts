@@ -7,11 +7,14 @@ import { normalizeFoodName, normalizeUnit } from "@/services/food-db";
 import { parseLeadingQuantity } from "@/services/meal-description-parsing";
 import { computeMealTotals } from "@/services/meal-nutrition-math";
 import type {
+  FoodProvenance,
   ID,
   Meal,
   MealFood,
   MealSlot,
   Micronutrients,
+  NutrientCoverageMap,
+  NutritionBasis,
   Timestamp,
 } from "@/types/gymos";
 import { NUTRIENT_KEYS, pickMicronutrients } from "@/types/gymos";
@@ -56,6 +59,17 @@ export type SavedFood = {
   recipe?: boolean;
   ingredients?: DraftItem[];
   servings?: number;
+  /** Additive v2: provenance, nutrition basis, recipe versioning & cooked weight. */
+  provenance?: FoodProvenance;
+  basis?: NutritionBasis;
+  confidence?: number;
+  recipeGroupId?: ID;
+  recipeVersion?: number;
+  cookedWeightG?: number;
+  nutrientCoverage?: NutrientCoverageMap;
+  /** Personal household portion (e.g. "My katori"). */
+  pinned?: boolean;
+  hidden?: boolean;
   createdAt: Timestamp;
   archived?: boolean;
 } & Micronutrients;
@@ -75,6 +89,13 @@ export type SavedFoodExtras = {
   recipe?: boolean;
   ingredients?: DraftItem[];
   servings?: number;
+  provenance?: FoodProvenance;
+  basis?: NutritionBasis;
+  confidence?: number;
+  recipeGroupId?: ID;
+  recipeVersion?: number;
+  cookedWeightG?: number;
+  nutrientCoverage?: NutrientCoverageMap;
 };
 
 /**

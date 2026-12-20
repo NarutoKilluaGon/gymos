@@ -3,6 +3,7 @@ import type {
   ChangeLogEntry,
   NourishSettings,
   SplitKey,
+  TargetHistoryEntry,
 } from "@/types/nourish";
 
 /** Give a target this long before changing it again; frequent changes
@@ -114,6 +115,27 @@ export function normalizeSettings(raw: unknown): NourishSettings {
       )
     : [];
 
+  const targetHistory: TargetHistoryEntry[] = Array.isArray(raw.targetHistory)
+    ? raw.targetHistory.filter((entry): entry is TargetHistoryEntry => {
+        if (!isRecord(entry)) return false;
+        return (
+          typeof entry.effectiveDate === "string" &&
+          /^\d{4}-\d{2}-\d{2}$/.test(entry.effectiveDate) &&
+          typeof entry.kcal === "number" &&
+          Number.isFinite(entry.kcal) &&
+          entry.kcal > 0 &&
+          typeof entry.protein === "number" &&
+          Number.isFinite(entry.protein) &&
+          entry.protein > 0 &&
+          SPLITS.includes(entry.split as SplitKey) &&
+          CARDIO_RETURNS.some((c) => c.value === entry.cardioReturn) &&
+          typeof entry.weeklyRate === "number" &&
+          Number.isFinite(entry.weeklyRate) &&
+          typeof entry.recordedAt === "string"
+        );
+      })
+    : [];
+
   return {
     kcal: finitePositive(raw.kcal) ?? DEFAULT_SETTINGS.kcal,
     protein: finitePositive(raw.protein) ?? DEFAULT_SETTINGS.protein,
@@ -125,6 +147,11 @@ export function normalizeSettings(raw: unknown): NourishSettings {
       DEFAULT_SETTINGS.fallbackWeightKg,
     prefs: typeof raw.prefs === "string" ? raw.prefs : "",
     changeLog: log,
+    ...(typeof raw.schemaVersion === "number" &&
+    Number.isFinite(raw.schemaVersion)
+      ? { schemaVersion: raw.schemaVersion }
+      : {}),
+    ...(targetHistory.length > 0 ? { targetHistory } : {}),
   };
 }
 
@@ -231,12 +258,38 @@ export function withChange(
   description: string,
   now: Date,
 ): NourishSettings {
-  return {
+  const merged: NourishSettings = {
     ...settings,
     ...patch,
     changeLog: [
       ...settings.changeLog,
       { date: now.toISOString(), change: description },
     ],
+  };
+
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  const effectiveDate = `${year}-${month}-${day}`;
+
+  const existingHistory = settings.targetHistory ?? [];
+  const nextEntry: TargetHistoryEntry = {
+    effectiveDate,
+    kcal: merged.kcal,
+    protein: merged.protein,
+    split: merged.split,
+    cardioReturn: merged.cardioReturn,
+    weeklyRate: merged.weeklyRate,
+    recordedAt: now.toISOString(),
+    note: description,
+  };
+  const nextHistory = [
+    ...existingHistory.filter((e) => e.effectiveDate !== effectiveDate),
+    nextEntry,
+  ].sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
+
+  return {
+    ...merged,
+    targetHistory: nextHistory,
   };
 }

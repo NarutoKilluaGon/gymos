@@ -13,6 +13,27 @@ export type ChangeLogEntry = {
   change: string;
 };
 
+/** Snapshot of Nourish targets effective from a specific local date (YYYY-MM-DD). */
+export type TargetHistoryEntry = {
+  effectiveDate: string;
+  kcal: number;
+  protein: number;
+  split: SplitKey;
+  cardioReturn: CardioReturn;
+  weeklyRate: number;
+  recordedAt: string;
+  note?: string;
+};
+
+/** Explicit diary day completion status (never inferred from totals/counts). */
+export type DiaryDayStatus = "unlogged" | "partial" | "complete";
+
+export type DiaryDayMeta = {
+  status: DiaryDayStatus;
+  updatedAt: string;
+  confirmedAt?: string;
+};
+
 export type NourishSettings = {
   /** Daily calorie target before any cardio add-back. */
   kcal: number;
@@ -27,6 +48,9 @@ export type NourishSettings = {
   /** Free-text dislikes/restrictions; filters suggestions. */
   prefs: string;
   changeLog: ChangeLogEntry[];
+  /** Additive v2 schema version and historical target snapshots. */
+  schemaVersion?: number;
+  targetHistory?: TargetHistoryEntry[];
 };
 
 export type FeelValue = 1 | 2 | 3;

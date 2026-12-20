@@ -1,4 +1,9 @@
-import type { LoadType } from "./forge";
+import type {
+  EquipmentContext,
+  LoadConvention,
+  LoadType,
+  MeasurementKind,
+} from "./forge";
 
 export type ID = string;
 
@@ -33,6 +38,20 @@ export type WorkoutSet = {
   warmup?: boolean;
   /** Whether this set was taken to muscular failure. */
   toFailure?: boolean;
+  /** Explicit duration in seconds for timed/distance sets (additive v2). */
+  durationSec?: number;
+  /** Explicit distance in meters for distance sets (additive v2). */
+  distanceM?: number;
+  /** Explicit assistance magnitude (always >= 0) for assisted sets. */
+  assistance?: number;
+  /** Explicit measurement kind captured at perform time. */
+  measurementKind?: MeasurementKind;
+  /** Explicit load convention captured at perform time. */
+  loadConvention?: LoadConvention;
+  /** Marks ambiguous legacy records without guessing their meaning. */
+  legacyMeaning?: "known" | "unknown";
+  /** Timestamp when this set was marked completed. */
+  completedAt?: Timestamp;
 };
 
 export type CardioActivity =
@@ -83,6 +102,14 @@ export type WorkoutExercise = {
   /** Load is body weight plus the set's (extra) weight. */
   bodyweight?: boolean;
   loadType?: LoadType;
+  /** Additive v2: measurement kind separated from equipment context. */
+  measurementKind?: MeasurementKind;
+  equipmentContext?: EquipmentContext;
+  loadConvention?: LoadConvention;
+  /** Original exercise when this block replaced pending sets mid-session. */
+  substitutedFromExerciseId?: ID;
+  substitutedFromName?: string;
+  legacyMeaning?: "known" | "unknown";
   note?: string;
   /** Coaching cue carried over from the plan. */
   tip?: string;
@@ -131,6 +158,9 @@ export type WorkoutSession = {
   /** Last time anything was edited; drives idle-time trimming. */
   lastActivityAt?: Timestamp;
   prs?: SessionPr[];
+  /** Additive v2 schema version and explicit local timezone offset (minutes). */
+  schemaVersion?: number;
+  timezoneOffsetMin?: number;
 };
 
 export type RoutineExercise = {
@@ -191,6 +221,63 @@ export type Micronutrients = {
  * manual values without a storage migration.
  */
 export type NutritionSource = "food-db" | "ai" | "manual";
+
+/** Persisted food source category (additive v2). */
+export type FoodSourceCategory =
+  | "product_label"
+  | "food_database"
+  | "user_entered"
+  | "recipe_calculation"
+  | "ai_estimate"
+  | "unknown";
+
+/** Portion measurement quality kept separate from nutrition source. */
+export type PortionQuality =
+  | "weighed"
+  | "measured_serving"
+  | "user_estimate"
+  | "unknown";
+
+export type NutritionBasisKind =
+  | "per_100g"
+  | "per_100ml"
+  | "per_serving"
+  | "unknown";
+
+export type FoodState = "raw" | "cooked" | "ready" | "unknown";
+
+export type NutritionBasis = {
+  kind: NutritionBasisKind;
+  servingMassG?: number;
+  servingVolumeMl?: number;
+  label?: string;
+  state?: FoodState;
+};
+
+export type EatenPortion = {
+  amount: number;
+  unit: string;
+  massG?: number;
+  volumeMl?: number;
+  displayLabel?: string;
+  quality?: PortionQuality;
+};
+
+export type FoodProvenance = {
+  category: FoodSourceCategory;
+  sourceId?: string;
+  sourceVersion?: string;
+  assumptions?: string[];
+  userCorrected?: boolean;
+  portionQuality?: PortionQuality;
+  recordedAt?: Timestamp;
+};
+
+export type NutrientCoverageState = "known" | "unknown" | "partial";
+
+export type NutrientCoverageMap = Partial<
+  Record<MicronutrientKey, NutrientCoverageState>
+>;
 
 /** The four diary sections a logged food belongs to. */
 export const MEAL_SLOTS = [
@@ -300,6 +387,13 @@ export type MealFood = {
   /** Legacy per-food extras (pre-S6A). Never created; still summed on
    *  read and folded on review so stored nutrition is never lost. */
   additionals?: FoodAdditional[];
+  /** Additive v2: explicit provenance, portion basis, and recipe reference. */
+  provenance?: FoodProvenance;
+  portion?: EatenPortion;
+  basis?: NutritionBasis;
+  recipeId?: ID;
+  recipeVersion?: number;
+  nutrientCoverage?: NutrientCoverageMap;
 } & Micronutrients;
 
 export type Meal = {
@@ -325,6 +419,17 @@ export type Meal = {
    *  streak, export) only reads the flat totals, so meals saved before
    *  this field existed keep working unchanged. */
   foods?: MealFood[];
+  /** Additive v2: explicit local date, timezone offset, provenance, portion,
+   *  nutrition basis, recipe version reference, and nutrient coverage. */
+  date?: string;
+  timezoneOffsetMin?: number;
+  provenance?: FoodProvenance;
+  portion?: EatenPortion;
+  basis?: NutritionBasis;
+  recipeId?: ID;
+  recipeVersion?: number;
+  nutrientCoverage?: NutrientCoverageMap;
+  schemaVersion?: number;
 } & Micronutrients;
 
 export type SleepSession = {

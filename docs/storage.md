@@ -98,5 +98,16 @@ All persistence uses `@react-native-async-storage/async-storage` with keys prefi
 ---
 
 ## 3. Storage Version
-**Format Version**: `1`
-**Schema State**: Frozen as of GymOS v1.0.0.
+**Format Version**: `1` (export bundle envelope; additive v2 record fields are optional and backward-compatible)
+**Schema State**: Additive evolution from GymOS v1.0.0.
+
+## 4. Additive v2 Data Contract & Date/Timezone Rules
+
+1. **Forge separation**: Exercise definitions (`CatalogExercise` / `CustomExercise`), planned exercises (`PlanExercise`), session exercises (`WorkoutExercise`), and performed sets (`WorkoutSet`) carry optional `measurementKind`, `equipmentContext`, and `loadConvention`. Equipment type and measurement type are strictly separate.
+2. **Performed sets**: `WorkoutSet` adds optional `durationSec`, `distanceM`, `assistance`, `completedAt`, and `legacyMeaning`. Legacy `reps` on timed sets is read as `durationSec` only when the original type is known to be `timed`.
+3. **Ambiguous legacy records**: Missing or ambiguous `loadType`/`measurementKind`, bodyweight, or food provenance are never guessed. They read as `"unknown"` and are excluded from incompatible comparisons.
+4. **Nourish provenance & snapshots**: `Meal`, `MealFood`, and `SavedFood` add optional `provenance` (`category`, `sourceId`, `sourceVersion`, `assumptions`, `userCorrected`, `portionQuality`), `portion` (`amount`, `unit`, `massG`, `volumeMl`, `displayLabel`, `quality`), `basis` (`per_100g | per_100ml | per_serving | unknown`, `servingMassG`, `servingVolumeMl`, `label`, `state`), `recipeId`/`recipeVersion`, and `nutrientCoverage`.
+5. **Target history**: `NourishSettings` adds optional `targetHistory` snapshots keyed by local `effectiveDate` (`YYYY-MM-DD`). Historical days read the target effective on that date.
+6. **Date & timezone behavior**: Local day keys use `YYYY-MM-DD` derived from the device's local timezone (`toDateKey` / `getTodayKey`). New records store `date` (local day key) alongside `timestamp` (ISO-8601 UTC) and optional `timezoneOffsetMin` (`Date.getTimezoneOffset()`). Older records without `date` recover it from `timestamp` on read without rewriting raw history.
+7. **Atomic / recoverable writes**: Export (`@gymos/*`) preserves all existing and additive fields verbatim. Multi-entity updates run under mutex locks and roll back on storage write failure.
+8. **Diary completion status**: `@gymos/nourish-day-status` (`Record<string, DiaryDayMeta>`) stores explicit user-confirmed day status (`unlogged | partial | complete`). Completion is never inferred from totals, time, or meal count.
