@@ -1,4 +1,11 @@
-import type { CardioActivity, Micronutrients } from "@/types/gymos";
+import type {
+  CardioActivity,
+  FoodProvenance,
+  ID,
+  Micronutrients,
+  NutrientCoverageMap,
+  NutritionBasis,
+} from "@/types/gymos";
 
 /** Carb/fat calorie shares, stored as "carbPct,fatPct" (protein is set in
  *  grams, so the split covers what is left). */
@@ -93,4 +100,10 @@ export type DraftItem = {
   assumption?: string;
   aiSource?: "model" | "web";
   zeroCalorieOk?: boolean;
+  /** Additive v2 provenance & basis preserved across draft -> save -> reuse. */
+  provenance?: FoodProvenance;
+  basis?: NutritionBasis;
+  recipeId?: ID;
+  recipeVersion?: number;
+  nutrientCoverage?: NutrientCoverageMap;
 } & Micronutrients;

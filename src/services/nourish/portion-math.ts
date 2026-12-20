@@ -195,8 +195,18 @@ export function resolvePortionScale(input: {
     ? `${fmtAmt} ${eatenUnit}`
     : `${fmtAmt} ${eatenAmt === 1 ? "serving" : "servings"}`;
 
-  // 1. No unit specified on eaten amount -> multiplier of the base portion ONLY if base is countable/serving.
+  const isBaseMetric = baseUnit in MASS_TO_G || baseUnit in VOLUME_TO_ML;
+
+  // 1. No unit specified on eaten amount -> multiplier ONLY when base is a
+  //    serving/countable unit (never divide a serving count by 100 g / 100 ml).
   if (!eatenUnit) {
+    if (isBaseMetric) {
+      return {
+        ok: false,
+        reason: "needs_conversion",
+        message: `Enter the amount in ${baseUnit} (serving size for this food is unknown).`,
+      };
+    }
     return { ok: true, factor: eatenAmt / base.baseAmount, displayQty };
   }
 
@@ -248,8 +258,21 @@ export function resolvePortionScale(input: {
     };
   }
 
-  // 4. Matching non-metric unit (e.g. roti -> roti, serving -> serving, bowl -> bowl)
-  if (eatenUnit === baseUnit || eatenUnit === "serving" || eatenUnit === "servings") {
+  // 4. Matching non-metric unit (e.g. roti -> roti, serving -> serving, bowl -> bowl).
+  //    If the user asks for "serving(s)" on a per-100g/per-100ml food without a
+  //    defined serving weight/volume, ask for clarification instead of dividing 1 / 100.
+  if (eatenUnit === "serving" || eatenUnit === "servings") {
+    if (isBaseMetric) {
+      return {
+        ok: false,
+        reason: "needs_conversion",
+        message: `Serving size for this food is unknown (${base.baseAmount} ${baseUnit} basis). Enter the amount in ${baseUnit}.`,
+      };
+    }
+    return { ok: true, factor: eatenAmt / base.baseAmount, displayQty };
+  }
+
+  if (eatenUnit === baseUnit && !isBaseMetric) {
     return { ok: true, factor: eatenAmt / base.baseAmount, displayQty };
   }
 

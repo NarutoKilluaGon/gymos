@@ -291,15 +291,26 @@ export function getEffectiveTargetForDate(
     }
   }
 
-  const chosen = match ?? sorted[0];
+  // Never treat a future target snapshot as historical fact for an earlier date.
+  if (!match) {
+    return {
+      kcal: settings.kcal,
+      protein: settings.protein,
+      split: settings.split,
+      cardioReturn: settings.cardioReturn,
+      weeklyRate: settings.weeklyRate,
+      fromHistory: false,
+    };
+  }
+
   return {
-    kcal: chosen.kcal,
-    protein: chosen.protein,
-    split: chosen.split,
-    cardioReturn: chosen.cardioReturn,
-    weeklyRate: chosen.weeklyRate,
+    kcal: match.kcal,
+    protein: match.protein,
+    split: match.split,
+    cardioReturn: match.cardioReturn,
+    weeklyRate: match.weeklyRate,
     fromHistory: true,
-    effectiveDate: chosen.effectiveDate,
+    effectiveDate: match.effectiveDate,
   };
 }
 

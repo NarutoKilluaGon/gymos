@@ -9,6 +9,7 @@ import {
   type DayModel,
 } from "@/services/nourish/day-model";
 import {
+  copySelectedMeals,
   saveDraft,
   logSavedMeal,
   repeatDay,
@@ -16,6 +17,13 @@ import {
   saveSlotAsMeal,
   scaleEntryPatch,
 } from "@/services/nourish/diary";
+import {
+  getDayStatusMap,
+  markDayComplete,
+  reopenDayAsPartial,
+  type DayStatusMap,
+} from "@/storage/repositories/nourish-day-status";
+import { dateKeyFromTimestamp } from "@/utils/date";
 import { buildRecords } from "@/services/nourish/insights";
 import { weightPoints, toKg, type WeightPoint } from "@/services/nourish/weight";
 import { getTimeline } from "@/services/timeline";
@@ -80,6 +88,7 @@ export type NourishData = {
   saved: SavedFood[];
   weights: WeightPoint[];
   workoutCardio: Record<string, BurnEntry[]>;
+  dayStatus: DayStatusMap;
 };
 
 /**
@@ -109,7 +118,7 @@ export function useNourish() {
     const id = ++loadId.current;
 
     try {
-      const [meals, feel, cardio, settings, saved, measurements, timeline] =
+      const [meals, feel, cardio, settings, saved, measurements, timeline, dayStatus] =
         await Promise.all([
           getAllMeals(),
           getFeelMap(),
@@ -119,6 +128,7 @@ export function useNourish() {
           getMeasurements("weight"),
           // Workouts cardio is a bonus input; never block the screen on it.
           getTimeline().catch(() => []),
+          getDayStatusMap().catch(() => ({})),
         ]);
 
       // Superseded by a newer reload (or unmounted): this snapshot is stale.
@@ -132,6 +142,7 @@ export function useNourish() {
         saved,
         weights: weightPoints(measurements),
         workoutCardio: workoutCardioByDay(timeline),
+        dayStatus,
       });
     } catch {
       if (id === loadId.current) showToast("Couldn't load nutrition");
@@ -224,7 +235,18 @@ export function useNourish() {
         dayKey: string;
       }) => actOnce("logDraft", () => saveDraft(input), "Couldn't save"),
       addEntries: (entries: readonly NewMeal[]) =>
-        actOnce("addEntries", () => addMeals(entries), "Couldn't save"),
+        actOnce(
+          "addEntries",
+          async () => {
+            const saved = await addMeals(entries);
+            const days = new Set(
+              saved.map((m) => dateKeyFromTimestamp(m.timestamp)).filter(Boolean) as string[],
+            );
+            for (const d of days) await reopenDayAsPartial(d).catch(() => undefined);
+            return saved;
+          },
+          "Couldn't save",
+        ),
       editEntry: (
         meal: Meal,
         options: {
@@ -237,18 +259,48 @@ export function useNourish() {
           qty?: string;
         },
       ) =>
-        act(
-          () => updateMealById(meal.id, scaleEntryPatch(meal, options)),
-          "Couldn't update",
-        ),
+        act(async () => {
+          const updated = await updateMealById(meal.id, scaleEntryPatch(meal, options));
+          if (updated) {
+            await reopenDayAsPartial(options.dayKey).catch(() => undefined);
+          }
+          return updated;
+        }, "Couldn't update"),
       removeEntry: (id: string) =>
-        act(() => deleteMeal(id), "Couldn't delete"),
+        act(async () => {
+          const meal = data?.meals.find((m) => m.id === id);
+          await deleteMeal(id);
+          const d = meal ? dateKeyFromTimestamp(meal.timestamp) : null;
+          if (d) await reopenDayAsPartial(d).catch(() => undefined);
+        }, "Couldn't delete"),
       restoreEntry: (meal: Meal) =>
-        act(() => restoreMeal(meal), "Couldn't restore"),
+        act(async () => {
+          await restoreMeal(meal);
+          const d = dateKeyFromTimestamp(meal.timestamp);
+          if (d) await reopenDayAsPartial(d).catch(() => undefined);
+        }, "Couldn't restore"),
       setFeel: (dayKey: string, key: string, value: FeelValue) =>
         act(() => toggleFeel(dayKey, key, value), "Couldn't save"),
+      markDayComplete: (dayKey: string) =>
+        act(() => markDayComplete(dayKey), "Couldn't mark complete"),
+      reopenDay: (dayKey: string) =>
+        act(() => reopenDayAsPartial(dayKey), "Couldn't reopen day"),
       repeatInto: (source: readonly Meal[], toKey: string) =>
-        actOnce("repeatInto", () => repeatDay(source, toKey), "Couldn't repeat"),
+        actOnce(
+          "repeatInto",
+          async () => {
+            const created = await repeatDay(source, toKey);
+            await reopenDayAsPartial(toKey).catch(() => undefined);
+            return created;
+          },
+          "Couldn't repeat",
+        ),
+      copySelected: (source: readonly Meal[], toKey: string) =>
+        actOnce(
+          "copySelected",
+          () => copySelectedMeals(source, toKey),
+          "Couldn't copy meals",
+        ),
       saveSection: (meals: readonly Meal[], slot: MealSlot) =>
         actOnce(
           "saveSection",
@@ -335,7 +387,7 @@ export function useNourish() {
           return restoreMeasurement(measurement);
         }, "Couldn't restore weight"),
     }),
-    [act, actOnce, unit],
+    [act, actOnce, data?.meals, unit],
   );
 
   return {

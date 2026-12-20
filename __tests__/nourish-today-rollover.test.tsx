@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { AppState, type AppStateStatus } from "react-native";
+import { Alert, AppState, type AppStateStatus } from "react-native";
 
 import { TodayView } from "@/components/nutrition/today-view";
 import { useFoodLogger, type FoodLogger } from "@/hooks/use-food-logger";
@@ -352,13 +352,22 @@ describe("Nourish TodayView day handling", () => {
     await run(() => mockUi.cardioSave!({ name: "Walk", detail: "", minutes: 10, kcal: 50 }));
     expect(view.actions.addCardio).toHaveBeenLastCalledWith("2026-10-05", expect.anything());
 
-    // "Repeat yesterday" copies the day before the day it lands on.
+    // "Repeat yesterday" previews copying the day before the day it lands on.
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    view.actions.copySelected = jest.fn().mockResolvedValue(true);
     view.press("Repeat yesterday");
 
-    const [source, target] = lastCall(view.actions.repeatInto as jest.Mock) as [Meal[], string];
+    expect(alertSpy).toHaveBeenCalled();
+    const [title, , buttons] = alertSpy.mock.calls[alertSpy.mock.calls.length - 1]!;
+    expect(title).toContain("2026-10-05");
+    const copyBtn = buttons?.find((b) => b.text === "Copy meals");
+    copyBtn?.onPress?.();
+
+    const [source, target] = lastCall(view.actions.copySelected as jest.Mock) as [Meal[], string];
 
     expect(target).toBe("2026-10-05");
     expect(source.map((meal) => meal.id)).toEqual(["a"]);
+    alertSpy.mockRestore();
   });
 
   it("5. a deliberately selected past day stays pinned across the rollover", async () => {

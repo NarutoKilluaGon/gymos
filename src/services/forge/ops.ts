@@ -156,17 +156,40 @@ export const setSetValues = (
   session: WorkoutSession,
   exerciseIndex: number,
   setIndex: number,
-  values: { weight?: number; reps?: number },
+  values: { weight?: number; reps?: number; durationSec?: number },
   now: Date,
-): WorkoutSession =>
-  touch(
-    mapSet(session, exerciseIndex, setIndex, (set) => ({
-      ...set,
-      ...(values.weight !== undefined ? { weight: values.weight } : {}),
-      ...(values.reps !== undefined ? { reps: values.reps } : {}),
-    })),
+): WorkoutSession => {
+  const exercise = session.exercises[exerciseIndex];
+  const isTimed = exercise ? resolveMeasurementKind(exercise) === "timed" : false;
+
+  return touch(
+    mapSet(session, exerciseIndex, setIndex, (set) => {
+      const next: WorkoutSet = {
+        ...set,
+        ...(values.weight !== undefined ? { weight: values.weight } : {}),
+        ...(values.reps !== undefined ? { reps: values.reps } : {}),
+        ...(values.durationSec !== undefined
+          ? { durationSec: values.durationSec }
+          : {}),
+      };
+
+      // Keep durationSec and legacy reps synchronized on timed sets so UI input
+      // and duration calculations always read the exact same value.
+      if (isTimed) {
+        if (values.durationSec !== undefined) {
+          next.durationSec = values.durationSec;
+          next.reps = values.durationSec;
+        } else if (values.reps !== undefined) {
+          next.durationSec = values.reps;
+          next.reps = values.reps;
+        }
+      }
+
+      return next;
+    }),
     now,
   );
+};
 
 /** Add a set copying the last one's load and reps (not done). */
 export function addSet(

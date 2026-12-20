@@ -24,6 +24,7 @@ import {
   rangeDayCount,
   RANGES,
   recentDays,
+  summarizeCompleteDays,
   type RangeId,
   type SeriesKey,
 } from "@/services/nourish/insights";
@@ -68,9 +69,17 @@ export function InsightsView({
 
   const days =
     records && data
-      ? recentDays(rangeDayCount(range, span), todayKey, records, data.settings)
+      ? recentDays(
+          rangeDayCount(range, span),
+          todayKey,
+          records,
+          data.settings,
+          data.dayStatus,
+        )
       : [];
-  const logged = days.filter((day) => day.totals);
+  const completeDays = days.filter((day) => day.status === "complete" && day.totals);
+  const logged = completeDays.length > 0 ? completeDays : [];
+  const daySummary = summarizeCompleteDays(days);
   const series = bucketSeries(days, seriesKey);
   const { rows, weakest } = mealByMeal(logged);
 
@@ -78,7 +87,7 @@ export function InsightsView({
   const read =
     records && data
       ? buildWeeklyRead({
-          days: recentDays(14, todayKey, records, data.settings),
+          days: recentDays(14, todayKey, records, data.settings, data.dayStatus),
           settings: data.settings,
           weightSlope: slope,
         })
@@ -122,6 +131,12 @@ export function InsightsView({
           />
         </View>
       ) : null}
+
+      <Text style={s.mute}>
+        {daySummary.completeCount > 0
+          ? `Averages use ${daySummary.completeCount} complete day${daySummary.completeCount === 1 ? "" : "s"} (${daySummary.partialCount} partial, ${daySummary.unloggedCount} unlogged excluded).`
+          : `No confirmed complete days in this range yet (${daySummary.partialCount} partial, ${daySummary.unloggedCount} unlogged).`}
+      </Text>
 
       {logged.length === 0 ? (
         <View style={s.section}>

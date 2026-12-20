@@ -214,6 +214,12 @@ export type RememberedFood = {
   protein: number;
   carbs: number;
   fat: number;
+  confidence?: number;
+  provenance?: FoodProvenance;
+  basis?: NutritionBasis;
+  recipeGroupId?: ID;
+  recipeVersion?: number;
+  nutrientCoverage?: NutrientCoverageMap;
 } & Micronutrients;
 
 /**
@@ -256,11 +262,36 @@ export async function rememberFoods(
         }
       }
 
+      const nextConfidence =
+        typeof food.confidence === "number" && Number.isFinite(food.confidence)
+          ? food.confidence
+          : current?.confidence;
+
       const next: SavedFood = {
         ...(current ?? { id: createId(), createdAt: now }),
         name: current?.name ?? food.name,
         ...nutrition,
         qty: food.qty,
+        ...(nextConfidence !== undefined ? { confidence: nextConfidence } : {}),
+        ...(food.provenance
+          ? { provenance: food.provenance }
+          : current?.provenance
+            ? { provenance: current.provenance }
+            : {}),
+        ...(food.basis
+          ? { basis: food.basis }
+          : current?.basis
+            ? { basis: current.basis }
+            : {}),
+        ...(food.recipeGroupId ? { recipeGroupId: food.recipeGroupId } : {}),
+        ...(food.recipeVersion !== undefined
+          ? { recipeVersion: food.recipeVersion }
+          : {}),
+        ...(food.nutrientCoverage
+          ? { nutrientCoverage: food.nutrientCoverage }
+          : current?.nutrientCoverage
+            ? { nutrientCoverage: current.nutrientCoverage }
+            : {}),
         uses: (current?.uses ?? 0) + 1,
         lastUsedAt: now,
       };

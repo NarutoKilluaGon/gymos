@@ -87,12 +87,22 @@ export function draftToNewMeal(
     qty: scaledQty(item.qty, item.multiplier),
     confidence: item.confidence,
     timestamp,
+    ...(item.provenance ? { provenance: item.provenance } : {}),
+    ...(item.basis ? { basis: item.basis } : {}),
+    ...(item.recipeId ? { recipeId: item.recipeId } : {}),
+    ...(typeof item.recipeVersion === "number"
+      ? { recipeVersion: item.recipeVersion }
+      : {}),
+    ...(item.nutrientCoverage
+      ? { nutrientCoverage: item.nutrientCoverage }
+      : {}),
   };
 }
 
 /** Save confirmed items as diary entries and remember them as usual
  *  foods. Entries are written first; remembering is best-effort so a
- *  failure there never loses the log. */
+ *  failure there never loses the log. Any food addition reopens the day
+ *  as partial until the user confirms it complete again. */
 export async function saveDraft(input: {
   items: readonly DraftItem[];
   slot: MealSlot;
@@ -104,6 +114,7 @@ export async function saveDraft(input: {
   const saved = await addMeals(
     input.items.map((item) => draftToNewMeal(item, input.slot, timestamp)),
   );
+  await reopenDayAsPartial(input.dayKey).catch(() => undefined);
 
   try {
     await rememberFoods(
@@ -123,6 +134,16 @@ export async function saveDraft(input: {
           name: item.name,
           qty: scaledQty(item.qty, item.multiplier),
           ...scaled,
+          confidence: item.confidence,
+          ...(item.provenance ? { provenance: item.provenance } : {}),
+          ...(item.basis ? { basis: item.basis } : {}),
+          ...(item.recipeId ? { recipeGroupId: item.recipeId } : {}),
+          ...(typeof item.recipeVersion === "number"
+            ? { recipeVersion: item.recipeVersion }
+            : {}),
+          ...(item.nutrientCoverage
+            ? { nutrientCoverage: item.nutrientCoverage }
+            : {}),
         };
       }),
     );
@@ -288,6 +309,15 @@ export async function repeatDay(
       ...(typeof meal.confidence === "number"
         ? { confidence: meal.confidence }
         : {}),
+      ...(meal.provenance ? { provenance: meal.provenance } : {}),
+      ...(meal.basis ? { basis: meal.basis } : {}),
+      ...(meal.recipeId ? { recipeId: meal.recipeId } : {}),
+      ...(typeof meal.recipeVersion === "number"
+        ? { recipeVersion: meal.recipeVersion }
+        : {}),
+      ...(meal.nutrientCoverage
+        ? { nutrientCoverage: meal.nutrientCoverage }
+        : {}),
       timestamp: timestampForKey(
         toKey,
         timeOfDay(meal.timestamp) ?? DEFAULT_SLOT_TIME[slot],
@@ -387,7 +417,11 @@ export async function logSavedMeal(
       ? `${mult} servings`
       : undefined;
 
-  return addMeals([
+  const recipeId = saved.recipe
+    ? (saved.recipeGroupId ?? saved.id)
+    : undefined;
+
+  const created = await addMeals([
     {
       name: saved.name,
       macros: scaleNutrients(
@@ -402,13 +436,25 @@ export async function logSavedMeal(
       ),
       slot,
       ...(qty ? { qty } : {}),
-      // Preserve saved confidence & provenance; never upgrade an estimate to 0.9.
+      // Preserve saved confidence, provenance, basis, recipe reference & coverage;
+      // never upgrade an estimate to 0.9.
       ...(typeof saved.confidence === "number" && Number.isFinite(saved.confidence)
         ? { confidence: saved.confidence }
+        : {}),
+      ...(saved.provenance ? { provenance: saved.provenance } : {}),
+      ...(saved.basis ? { basis: saved.basis } : {}),
+      ...(recipeId ? { recipeId } : {}),
+      ...(typeof saved.recipeVersion === "number"
+        ? { recipeVersion: saved.recipeVersion }
+        : {}),
+      ...(saved.nutrientCoverage
+        ? { nutrientCoverage: saved.nutrientCoverage }
         : {}),
       timestamp,
     },
   ]);
+  await reopenDayAsPartial(dayKey).catch(() => undefined);
+  return created;
 }
 
 /** Per-serving nutrition for a recipe's resolved ingredients. */

@@ -135,6 +135,19 @@ export function savedFoodToDraft(saved: SavedFood): DraftItem {
         : CONFIDENCE.saved,
     multiplier: 1,
     source: "saved",
+    ...(saved.provenance ? { provenance: saved.provenance } : {}),
+    ...(saved.basis ? { basis: saved.basis } : {}),
+    ...(saved.recipe
+      ? { recipeId: saved.recipeGroupId ?? saved.id }
+      : saved.recipeGroupId
+        ? { recipeId: saved.recipeGroupId }
+        : {}),
+    ...(typeof saved.recipeVersion === "number"
+      ? { recipeVersion: saved.recipeVersion }
+      : {}),
+    ...(saved.nutrientCoverage
+      ? { nutrientCoverage: saved.nutrientCoverage }
+      : {}),
   };
 }
 

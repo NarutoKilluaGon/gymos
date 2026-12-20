@@ -273,6 +273,29 @@ export function withChange(
   const effectiveDate = `${year}-${month}-${day}`;
 
   const existingHistory = settings.targetHistory ?? [];
+  const hasPriorEntry = existingHistory.some((e) => e.effectiveDate < effectiveDate);
+
+  // Preserve the previous target BEFORE the first change on or before today so
+  // changing today's target (e.g. 2000 -> 2500) never rewrites yesterday's target.
+  const preservedBaseline: TargetHistoryEntry[] = [];
+  if (!hasPriorEntry) {
+    const yesterdayDate = new Date(now.getTime() - 86_400_000);
+    const yYear = yesterdayDate.getFullYear();
+    const yMonth = String(yesterdayDate.getMonth() + 1).padStart(2, "0");
+    const yDay = String(yesterdayDate.getDate()).padStart(2, "0");
+    const yesterdayKey = `${yYear}-${yMonth}-${yDay}`;
+    preservedBaseline.push({
+      effectiveDate: yesterdayKey,
+      kcal: settings.kcal,
+      protein: settings.protein,
+      split: settings.split,
+      cardioReturn: settings.cardioReturn,
+      weeklyRate: settings.weeklyRate,
+      recordedAt: now.toISOString(),
+      note: "Previous target before change",
+    });
+  }
+
   const nextEntry: TargetHistoryEntry = {
     effectiveDate,
     kcal: merged.kcal,
@@ -285,6 +308,7 @@ export function withChange(
   };
   const nextHistory = [
     ...existingHistory.filter((e) => e.effectiveDate !== effectiveDate),
+    ...preservedBaseline,
     nextEntry,
   ].sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
 

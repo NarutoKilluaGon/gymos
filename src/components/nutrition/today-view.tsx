@@ -44,7 +44,9 @@ import {
 import { accentOutline, Q } from "@/constants/quiet";
 import { N, NSerif } from "@/constants/nourish-theme";
 import { RecentFoods } from "@/components/nutrition/recent-foods";
+import { previewRepeatDayMeals } from "@/services/nourish/diary";
 import { recentFoods, recentFoodToDraft } from "@/services/nourish/recent-foods";
+import { resolveDiaryDayStatus } from "@/storage/repositories/nourish-day-status";
 import { useFoodLogger } from "@/hooks/use-food-logger";
 import type { useNourish } from "@/hooks/use-nourish";
 import { useTodayKey } from "@/hooks/use-today-key";
@@ -352,12 +354,37 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
     setPicked(next < todayKey ? next : null);
   }
 
-  /** Copy the day before the one being logged to, resolved at tap time. */
+  /** Preview copying yesterday's meals into the viewed day (never auto-completes). */
   function repeatPrevious() {
     const target = resolveDay();
     const source = records?.get(addDaysToKey(target, -1))?.meals ?? [];
+    if (source.length === 0) return;
 
-    if (source.length > 0) void actions.repeatInto(source, target);
+    const existing = records?.get(target)?.meals ?? [];
+    const preview = previewRepeatDayMeals(source, existing, target);
+    const dupCount = preview.filter((p) => p.isPossibleDuplicate).length;
+    const summaryLines = preview
+      .slice(0, 6)
+      .map((p) => `• ${p.meal.name} (${p.qty})${p.isPossibleDuplicate ? " — duplicate?" : ""}`);
+    const extra = preview.length > 6 ? `\n…and ${preview.length - 6} more` : "";
+    const dupNote =
+      dupCount > 0
+        ? `\n\n${dupCount} item${dupCount === 1 ? " already exists" : "s already exist"} on ${target}.`
+        : "";
+
+    Alert.alert(
+      `Copy ${preview.length} meal${preview.length === 1 ? "" : "s"} to ${target}?`,
+      `${summaryLines.join("\n")}${extra}${dupNote}\n\nDestination day stays partial until you confirm it complete.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Copy meals",
+          onPress: () => {
+            void actions.copySelected(source, target);
+          },
+        },
+      ],
+    );
   }
 
   async function send() {
@@ -557,7 +584,41 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
         <SummaryCard
           vm={summaryVm}
           onOpenMicros={() => setMicrosOpen(true)}
+          dayStatus={resolveDiaryDayStatus(data?.dayStatus?.[dayKey], day.meals.length)}
         />
+
+        {day.meals.length > 0 ? (
+          <View style={s.dayStatusRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                resolveDiaryDayStatus(data?.dayStatus?.[dayKey], day.meals.length) === "complete"
+                  ? "Reopen day as partial"
+                  : "Mark day complete"
+              }
+              onPress={() => {
+                tap();
+                const currentStatus = resolveDiaryDayStatus(
+                  data?.dayStatus?.[dayKey],
+                  day.meals.length,
+                );
+                if (currentStatus === "complete") {
+                  void actions.reopenDay(dayKey);
+                } else {
+                  void actions.markDayComplete(dayKey);
+                }
+              }}
+              hitSlop={8}
+              style={s.dayStatusBtn}
+            >
+              <Text style={s.dayStatusText}>
+                {resolveDiaryDayStatus(data?.dayStatus?.[dayKey], day.meals.length) === "complete"
+                  ? "Day confirmed complete · Reopen"
+                  : "Mark day complete"}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
 
 
 
@@ -1326,4 +1387,25 @@ const s = StyleSheet.create({
     justifyContent: "center",
   },
   sendOff: { opacity: 0.4 },
+  dayStatusRow: {
+    paddingHorizontal: 24,
+    paddingBottom: 12,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  dayStatusBtn: {
+    minHeight: 36,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: Q.color.line,
+    backgroundColor: Q.color.surface,
+    justifyContent: "center",
+  },
+  dayStatusText: {
+    fontFamily: Q.font.sansMedium,
+    fontSize: 12,
+    color: Q.accent.sage,
+  },
 });

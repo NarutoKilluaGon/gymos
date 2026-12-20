@@ -7,10 +7,14 @@ import {
 import { createMutex } from "@/storage/mutex";
 import { getStorage, setStorage } from "@/storage/storage";
 import type {
+  FoodProvenance,
+  ID,
   Meal,
   MealFood,
   MealSlot,
   Micronutrients,
+  NutrientCoverageMap,
+  NutritionBasis,
 } from "@/types/gymos";
 import { NUTRIENT_KEYS } from "@/types/gymos";
 import { getTodayKey } from "@/utils/date";
@@ -146,6 +150,11 @@ export type MealExtras = {
   slot?: MealSlot;
   qty?: string;
   confidence?: number;
+  provenance?: FoodProvenance;
+  basis?: NutritionBasis;
+  recipeId?: ID;
+  recipeVersion?: number;
+  nutrientCoverage?: NutrientCoverageMap;
 };
 
 export type NewMeal = {
@@ -163,6 +172,15 @@ function buildMeal(input: NewMeal, now: string): Meal {
     ...(input.qty ? { qty: input.qty } : {}),
     ...(typeof input.confidence === "number"
       ? { confidence: input.confidence }
+      : {}),
+    ...(input.provenance ? { provenance: input.provenance } : {}),
+    ...(input.basis ? { basis: input.basis } : {}),
+    ...(input.recipeId ? { recipeId: input.recipeId } : {}),
+    ...(typeof input.recipeVersion === "number"
+      ? { recipeVersion: input.recipeVersion }
+      : {}),
+    ...(input.nutrientCoverage
+      ? { nutrientCoverage: input.nutrientCoverage }
       : {}),
     ...input.macros,
     // Optional per-food breakdown rides in the same record under the same
