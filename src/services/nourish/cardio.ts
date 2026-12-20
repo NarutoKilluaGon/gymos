@@ -67,9 +67,15 @@ const FOOD_AROUND_WORKOUT_PATTERN =
 const FOOD_QUANTITY_CUE_PATTERN =
   /\b\d+(?:\.\d+)?\s*(?:g|gm|gms|grams?|kg|ml|l|cups?|bowls?|katoris?|tbsp|tsp|slices?|eggs?|rotis?|bananas?|scoops?|plates?|pieces?|pcs?)\b|\b(?:protein\s+shake|shake|oats|banana|chicken|paneer|rice|roti|dal|eggs?|milk|curd|coffee|tea|chai|smoothie|sandwich|salad|meal)\b/i;
 
+const NON_CARDIO_FALSE_POSITIVES =
+  /\b(?:runny\s+eggs?|walking\s+tacos?|swim\s*wear|jogger\s+pants?|running\s+shoes?|cycling\s+(?:club|meeting)|walk-?in)\b/i;
+
 export function looksLikeCardio(text: string): boolean {
   const clean = text.trim();
   if (!clean) return false;
+
+  // Never route non-cardio phrases containing cardio stems ("runny eggs", "walking tacos")
+  if (NON_CARDIO_FALSE_POSITIVES.test(clean)) return false;
 
   // Never route explicit negations ("didn't walk", "no cardio today") to cardio logging.
   if (NEGATED_CARDIO_PATTERN.test(clean)) return false;
@@ -92,7 +98,12 @@ export function looksLikeCardio(text: string): boolean {
     return CARDIO_PATTERN.test(withoutAmbiguous);
   }
 
-  return CARDIO_PATTERN.test(clean) || /\b\d+(?:\.\d+)?k\s*(?:run|walk|jog|race|marathon)\b/i.test(clean);
+  return (
+    CARDIO_PATTERN.test(clean) ||
+    /\b\d+(?:\.\d+)?k\s*(?:run|walk|jog|race|marathon)\b/i.test(clean) ||
+    /\b\d+\s*m\s+(?:swim|run|row|sprint)\b/i.test(clean) ||
+    /\b\d+:\d{2}\s+(?:run|walk|jog|cycle|swim|cardio)\b/i.test(clean)
+  );
 }
 
 /**
@@ -161,16 +172,32 @@ export function estimateCardio(
   // 2. PARSE ACTIVITY
   const matchedDef = matchCardioActivity(lower);
 
-  // 3. PARSE DURATION (sum hours AND minutes so "1 hr 30 min" = 90 min, not 30 min)
-  // m alone is NOT minutes
+  // Reject explicit negative durations or distances (e.g. "-20 min walk")
+  if (/(?:^|\s)-\s*\d+(?:\.\d+)?\s*(?:min|mins|minutes|hr|hrs|hours?|h|km|kms|mi|miles?|m|steps?)\b/i.test(lower)) {
+    return null;
+  }
+
+  // 3. PARSE DURATION (sum hours AND minutes, plus colon H:MM format)
+  // m alone is NOT minutes (it may be meters in "1000m swim")
+  const colonMatch = lower.match(/\b(\d{1,2}):([0-5]\d)\b/);
   const hoursMatch = lower.match(/\b(\d+(?:\.\d+)?)\s*(?:hr|hrs|hours?|h)\b/i);
   const minsMatch = lower.match(
     /\b(\d+(?:\.\d+)?)\s*(?:min|mins|minutes)\b/i,
   );
 
-  const hoursMinutes = hoursMatch ? Number(hoursMatch[1]) * 60 : 0;
-  const rawMinutes = minsMatch ? Number(minsMatch[1]) : 0;
-  const minutes = Math.round((hoursMinutes + rawMinutes) * 10) / 10;
+  let minutes = 0;
+  if (hoursMatch || minsMatch) {
+    const hoursMinutes = hoursMatch ? Number(hoursMatch[1]) * 60 : 0;
+    const rawMinutes = minsMatch ? Number(minsMatch[1]) : 0;
+    minutes = Math.round((hoursMinutes + rawMinutes) * 10) / 10;
+  } else if (colonMatch) {
+    minutes = Number(colonMatch[1]) * 60 + Number(colonMatch[2]);
+  }
+
+  // Guard against absurd durations (over 24 hours in one cardio log)
+  if (!Number.isFinite(minutes) || minutes < 0 || minutes > 1440) {
+    return null;
+  }
 
   // 4. PARSE DISTANCE & STEPS
   // Avoid matching incomplete "mi" while typing "min"
@@ -180,7 +207,10 @@ export function estimateCardio(
     const distMatch = lower.match(
       /\b(\d+(?:\.\d+)?)\s*(km|kms|kilometers?|kilometres?|mi|miles?)\b(?!\w)/i,
     );
-    const shorthandKMatch = !distMatch
+    const metersMatch = !distMatch
+      ? lower.match(/\b(\d+(?:\.\d+)?)\s*m\b(?=\s+(?:swim|swam|run|ran|row|rowed|sprint|lap|laps)\b)/i)
+      : null;
+    const shorthandKMatch = !distMatch && !metersMatch
       ? lower.match(/\b(\d+(?:\.\d+)?)k\s*(?:run|jog|walk|race)\b/i)
       : null;
     if (distMatch) {
@@ -188,9 +218,17 @@ export function estimateCardio(
       const unit = distMatch[2].toLowerCase();
       distanceKm = unit.startsWith("mi") ? val * KM_PER_MILE : val;
       distanceKm = Math.round(distanceKm * 100) / 100;
+    } else if (metersMatch) {
+      const meters = Number(metersMatch[1]);
+      distanceKm = Math.round((meters / 1000) * 100) / 100;
     } else if (shorthandKMatch) {
       distanceKm = Math.round(Number(shorthandKMatch[1]) * 100) / 100;
     }
+  }
+
+  // Guard against absurd single-entry distances (> 300 km)
+  if (distanceKm !== undefined && (!Number.isFinite(distanceKm) || distanceKm < 0 || distanceKm > 300)) {
+    return null;
   }
 
   // Parse steps (e.g. "8000 steps", "10k steps", "5000 step")

@@ -108,3 +108,26 @@ Ordered by user impact on trust, speed, and correctness.
 - **Lint:** `npm run lint` (`expo lint && node ./scripts/lint-quiet.js`) — verify after commit.
 - **Focused suites:** `nl-nourish-cardio-edge-cases.test.ts`, `review-fixes-regressions.test.ts`, `step00`–`step09` suites.
 - **Device verification:** Pending real phone testing (keyboard, touch, screen reader, reduced motion, background rest timer, realistic long history).
+
+---
+
+## 5. Strict & Obscure NL Hardening Pass (Second Iteration)
+
+After deeper adversarial testing of both Nourish and Cardio natural-language inputs, these additional failure modes were reproduced and solved:
+
+| Input / Case | Failure Mode | Solution Chosen | Why This Is the Best Solution |
+| --- | --- | --- | --- |
+| `"100g chicken, 30 min walk"` | Mixed food + cardio dropped the food entirely | Added `classifyMixedInput` (`src/services/nourish/intent-classifier.ts`) and wired it into `useFoodLogger.submit` | Separates every segment into food vs cardio lanes so neither entry is silently lost. |
+| `"200g rice (cooked)"` / `"150g chicken (raw)"` | Parenthetical state polluted lookup name | Added `extractStateHint` returning `state: "raw" \| "cooked"` | Preserves the raw/cooked distinction required for accurate nutrition basis without confusing catalog search. |
+| `"dozen bananas"`, `"half a dozen eggs"`, `"pair of eggs"` | Count idioms ignored | Added explicit idiom parsing (`12`, `6`, `2`, plus `N dozen`) | Matches real human typing cleanly with zero AI cost. |
+| `"2 x 200ml milk"`, `"2 bowls of 150g dal"`, `"3x roti"` | Multipliers misread or dropped | Added multiplier-unit parser (`2 * 200 ml = 400 ml`) | Prevents classic 2× under-logging when users type packaged multi-packs or repeated portions. |
+| `"2-3 rotis"`, `"100-150g paneer"` | Ranges failed or pretended precision | Flagged `isRange: true, rangeMin, rangeMax` using midpoint | Gives a usable starting estimate in review while honestly marking it as a range. |
+| `"few almonds"`, `"a splash of milk"` | Vague quantities crashed or looked exact | Flagged `ambiguousQuantity: true` | Keeps the review honest so the user can enter a real portion before saving. |
+| `"protein bar 200 kcal"`, `"shake (180 cal)"` | Calorie annotations risked being parsed as servings | Added `extractExplicitKcal` before numeric parsing | Separates stated energy from portion counts reliably. |
+| `"7up"`, `"50-50 biscuits"` | Numeric brands parsed as quantity `7` / range `50-50` | Added `BRAND_NUMBER_DISHES` protection | Eliminates absurd quantities on common branded foods. |
+| `"-2 eggs"`, `"0 rotis"` | Negative/zero quantities passed through | Flagged `invalidQuantity: true` | Rejects impossible entries before they reach portion math. |
+| `"1000m swim"`, `"1:15 run"` | Meters missed; `H:MM` duration ignored | Added meters→km conversion (strictly non-`min`) and `H:MM` duration parsing | Covers swimmers, track runners, and stopwatch-style logs accurately. |
+| `"-20 min walk"`, `"999 hr run"`, `"500 km walk"` | Absurd/negative numbers produced wild kcal | Added bounds rejection (`minutes <= 1440`, `distanceKm <= 300`, no negative values) | Prevents accidental typos from distorting daily calorie totals. |
+| `"runny eggs"`, `"walking tacos"`, `"cycling club meeting"` | Food/event phrases matched cardio stems | Added `NON_CARDIO_FALSE_POSITIVES` guard | Prevents false-positive cardio redirects on normal phrases. |
+| `"10 min cycling + 20 min walk"` | Only first activity estimated | Added `estimateCardioSegments` | Enables multi-activity workout logging in one line. |
+| Direct `saveNourishSettings` / `updateNourishSettings` bypassing `withChange` | Could overwrite yesterday's comparison | Added `preservePreviousTargetHistory` inside `src/storage/repositories/nourish-settings.ts` | Closes the repository bypass hole so target history stays immutable regardless of caller. |

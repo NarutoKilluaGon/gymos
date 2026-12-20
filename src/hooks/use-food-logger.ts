@@ -4,8 +4,7 @@ import {
   getDescriptionAiProvider,
   isProxyCold,
 } from "@/services/meal-description-ai-provider";
-import { splitDescriptionSegments } from "@/services/meal-description-parsing";
-import { looksLikeCardio } from "@/services/nourish/cardio";
+import { classifyMixedInput } from "@/services/nourish/intent-classifier";
 import {
   resolveStage1,
   resolveSingleSegment,
@@ -166,12 +165,21 @@ export function useFoodLogger(input: {
 
       if (!trimmed || busy) return false;
 
-      if (looksLikeCardio(trimmed) && onCardioText) {
-        onCardioText(trimmed);
+      const classification = classifyMixedInput(trimmed);
+      if (classification.kind === "empty") return false;
+
+      if (classification.kind === "cardio" && onCardioText) {
+        onCardioText(classification.cardioSegments.join(", "));
         return true;
       }
 
-      const rawSegments = splitDescriptionSegments(trimmed);
+      // Mixed food + cardio: surface the cardio part to the cardio handler AND
+      // keep all food segments flowing into the food review (never drop either).
+      if (classification.kind === "mixed" && onCardioText) {
+        onCardioText(classification.cardioSegments.join(", "));
+      }
+
+      const rawSegments = classification.foodSegments;
       if (rawSegments.length === 0) return false;
 
       const context = snapshot();
