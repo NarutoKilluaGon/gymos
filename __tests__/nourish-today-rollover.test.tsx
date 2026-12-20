@@ -168,6 +168,7 @@ function makeActions() {
     logDraft: ok(),
     logSaved: ok(),
     repeatInto: ok(),
+    copySelected: ok(),
     setFeel: ok(),
     addCardio: ok(),
     removeCardio: ok(),
@@ -354,7 +355,6 @@ describe("Nourish TodayView day handling", () => {
 
     // "Repeat yesterday" previews copying the day before the day it lands on.
     const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
-    view.actions.copySelected = jest.fn().mockResolvedValue(true);
     view.press("Repeat yesterday");
 
     expect(alertSpy).toHaveBeenCalled();

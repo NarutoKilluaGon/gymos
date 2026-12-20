@@ -18,22 +18,45 @@ const COMBINED_DISH_CONJUNCTIONS: { pattern: RegExp; replacement: string }[] = [
   { pattern: /\b(idli)\s+(?:and|with|&)\s+(sambar)\b/gi, replacement: "$1 $2" },
   { pattern: /\b(vada|wada)\s+(?:and|with|&)\s+(sambar)\b/gi, replacement: "$1 $2" },
   { pattern: /\b(makki(?:\s+di)?\s+roti)\s+(?:and|with|&)\s+(sarson(?:\s+da)?\s+saag)\b/gi, replacement: "$1 $2" },
+  { pattern: /\b(mac)\s+(?:and|&)\s+(cheese)\b/gi, replacement: "$1 $2" },
+  { pattern: /\b(bread)\s+(?:and|&)\s+(butter)\b/gi, replacement: "$1 $2" },
+  { pattern: /\b(peanut\s+butter)\s+(?:and|&)\s+(jelly|jam)\b/gi, replacement: "$1 $2" },
+  { pattern: /\b(fish)\s+(?:and|&)\s+(chips)\b/gi, replacement: "$1 $2" },
+  { pattern: /\b(cookies)\s+(?:and|&)\s+(cream)\b/gi, replacement: "$1 $2" },
+  { pattern: /\b(dal\s+makhani|butter\s+chicken)\s+(?:and|with|&)\s+(naan|roti)\b/gi, replacement: "$1 $2" },
 ];
+
+const NON_FOOD_MODIFIER_WITH =
+  /\s+with\s+(?=(?:no|zero|less|little|light|extra|half)\s+)/gi;
+
+/**
+ * Strip explicit meal-slot prefixes/suffixes ("for breakfast", "dinner:")
+ * so the food segment passed to Food DB / AI stays clean.
+ */
+function stripSlotPhrase(segment: string): string {
+  return segment
+    .replace(/^(?:breakfast|lunch|snacks?|dinner|supper)\s*[:\-–—]\s*/i, "")
+    .replace(/\s+(?:for|as|at)\s+(?:breakfast|lunch|snacks?|dinner|supper)\s*$/i, "")
+    .trim();
+}
 
 /**
  * Split a typed description into candidate food segments on punctuation
  * (never inside decimals like "1.5"), food-list conjunctions
  * ("and"/"with"/"plus" as whole words — "coriander" stays intact),
- * and newlines. Combined dish names with "and"/"with" are kept together.
+ * and newlines. Combined dish names and qualifier phrases ("with no sugar")
+ * are kept together.
  */
 export function splitDescriptionSegments(description: string): string[] {
   let text = description;
   for (const { pattern, replacement } of COMBINED_DISH_CONJUNCTIONS) {
     text = text.replace(pattern, replacement);
   }
+  // Protect "coffee with no sugar" / "curd with less salt" from splitting on "with".
+  text = text.replace(NON_FOOD_MODIFIER_WITH, " __WITH_MOD__ ");
   return text
     .split(/\r?\n+|[;,+&]+|\.\s+|\s+(?:and|with|plus)\s+/i)
-    .map((part) => part.trim())
+    .map((part) => stripSlotPhrase(part.replace(/__WITH_MOD__/g, "with").trim()))
     .filter((part) => part.length > 0);
 }
 
@@ -112,7 +135,29 @@ export function levenshtein(a: string, b: string): number {
   return row[b.length]!;
 }
 
-/** Match or fuzzy-correct candidate word against canonical units (distance <= 2 for words >= 4 chars). */
+const FUZZY_EXCLUDED_FOOD_WORDS = new Set([
+  "plant",
+  "grass",
+  "boil",
+  "boiled",
+  "soup",
+  "roll",
+  "rolls",
+  "plum",
+  "pear",
+  "pork",
+  "clam",
+  "cram",
+  "slab",
+  "flat",
+  "salt",
+  "malt",
+]);
+
+/** Match or fuzzy-correct candidate word against canonical units.
+ *  Short units (<= 4 chars) require exact match to avoid turning food words
+ *  like "plant", "grass", or "boil" into units. Longer units allow edit
+ *  distance <= 1 (or <= 2 for >= 8 chars). */
 export function matchOrFuzzyUnit(candidate: string): string | null {
   const norm = candidate.toLowerCase().trim();
   if (!norm) return null;
@@ -122,14 +167,17 @@ export function matchOrFuzzyUnit(candidate: string): string | null {
     if (norm === u) return norm;
   }
 
-  // Fuzzy match only for candidate words of length >= 4 with distance <= 2
-  if (norm.length >= 4) {
+  if (FUZZY_EXCLUDED_FOOD_WORDS.has(norm)) return null;
+
+  // Fuzzy match only for words length >= 5 to prevent false positives on short foods
+  if (norm.length >= 5) {
+    const maxDist = norm.length >= 8 ? 2 : 1;
     let bestMatch: string | null = null;
-    let bestDist = 3;
+    let bestDist = maxDist + 1;
     for (const u of CANONICAL_UNITS) {
-      if (u.length >= 4 && Math.abs(u.length - norm.length) <= 2) {
+      if (u.length >= 5 && Math.abs(u.length - norm.length) <= maxDist) {
         const d = levenshtein(norm, u);
-        if (d <= 2 && d < bestDist) {
+        if (d <= maxDist && d < bestDist) {
           bestDist = d;
           bestMatch = u;
         }

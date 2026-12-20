@@ -58,8 +58,41 @@ export const CARDIO_PATTERN = new RegExp(
   "i",
 );
 
+const NEGATED_CARDIO_PATTERN =
+  /\b(?:didn'?t|did\s+not|no|never|skipped?|skip|without|forgot\s+to)\s+(?:\w+\s+){0,2}(?:walk|walked|walking|run|ran|running|jog|jogged|jogging|cycle|cycled|cycling|swim|swam|swimming|cardio|workout|exercise|stairs?|steps?)\b/i;
+
+const FOOD_AROUND_WORKOUT_PATTERN =
+  /\b(?:after|before|post|pre)[-\s]+(?:my\s+|the\s+|a\s+)?(?:workout|gym|run|walk|jog|cardio|training|session|swim|cycling|exercise)\b/i;
+
+const FOOD_QUANTITY_CUE_PATTERN =
+  /\b\d+(?:\.\d+)?\s*(?:g|gm|gms|grams?|kg|ml|l|cups?|bowls?|katoris?|tbsp|tsp|slices?|eggs?|rotis?|bananas?|scoops?|plates?|pieces?|pcs?)\b|\b(?:protein\s+shake|shake|oats|banana|chicken|paneer|rice|roti|dal|eggs?|milk|curd|coffee|tea|chai|smoothie|sandwich|salad|meal)\b/i;
+
 export function looksLikeCardio(text: string): boolean {
-  return CARDIO_PATTERN.test(text);
+  const clean = text.trim();
+  if (!clean) return false;
+
+  // Never route explicit negations ("didn't walk", "no cardio today") to cardio logging.
+  if (NEGATED_CARDIO_PATTERN.test(clean)) return false;
+
+  // If the text is clearly a meal timed around exercise ("1 cup oats after workout",
+  // "protein shake post run"), keep it in the food logger.
+  if (
+    FOOD_AROUND_WORKOUT_PATTERN.test(clean) &&
+    FOOD_QUANTITY_CUE_PATTERN.test(clean)
+  ) {
+    return false;
+  }
+
+  // Standalone singular "floor"/"step" without climbing context or plural shouldn't hijack food ("1 floor cake").
+  if (
+    /\b(?:floor|step)\b/i.test(clean) &&
+    !/\b(?:climb|climbed|climbing|walk|walked|walking|run|ran|running)\b/i.test(clean)
+  ) {
+    const withoutAmbiguous = clean.replace(/\b(?:floor|step)\b/gi, " ");
+    return CARDIO_PATTERN.test(withoutAmbiguous);
+  }
+
+  return CARDIO_PATTERN.test(clean) || /\b\d+(?:\.\d+)?k\s*(?:run|walk|jog|race|marathon)\b/i.test(clean);
 }
 
 /**
@@ -128,19 +161,16 @@ export function estimateCardio(
   // 2. PARSE ACTIVITY
   const matchedDef = matchCardioActivity(lower);
 
-  // 3. PARSE DURATION
+  // 3. PARSE DURATION (sum hours AND minutes so "1 hr 30 min" = 90 min, not 30 min)
   // m alone is NOT minutes
   const hoursMatch = lower.match(/\b(\d+(?:\.\d+)?)\s*(?:hr|hrs|hours?|h)\b/i);
   const minsMatch = lower.match(
     /\b(\d+(?:\.\d+)?)\s*(?:min|mins|minutes)\b/i,
   );
 
-  let minutes = minsMatch
-    ? Number(minsMatch[1])
-    : hoursMatch
-      ? Number(hoursMatch[1]) * 60
-      : 0;
-  minutes = Math.round(minutes * 10) / 10;
+  const hoursMinutes = hoursMatch ? Number(hoursMatch[1]) * 60 : 0;
+  const rawMinutes = minsMatch ? Number(minsMatch[1]) : 0;
+  const minutes = Math.round((hoursMinutes + rawMinutes) * 10) / 10;
 
   // 4. PARSE DISTANCE & STEPS
   // Avoid matching incomplete "mi" while typing "min"
@@ -150,11 +180,16 @@ export function estimateCardio(
     const distMatch = lower.match(
       /\b(\d+(?:\.\d+)?)\s*(km|kms|kilometers?|kilometres?|mi|miles?)\b(?!\w)/i,
     );
+    const shorthandKMatch = !distMatch
+      ? lower.match(/\b(\d+(?:\.\d+)?)k\s*(?:run|jog|walk|race)\b/i)
+      : null;
     if (distMatch) {
       const val = Number(distMatch[1]);
       const unit = distMatch[2].toLowerCase();
       distanceKm = unit.startsWith("mi") ? val * KM_PER_MILE : val;
       distanceKm = Math.round(distanceKm * 100) / 100;
+    } else if (shorthandKMatch) {
+      distanceKm = Math.round(Number(shorthandKMatch[1]) * 100) / 100;
     }
   }
 
