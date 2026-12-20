@@ -17,6 +17,10 @@ import {
   reconcileEnergy,
 } from "@/services/nourish/local-food";
 import {
+  resolvePortionScale,
+  scaleAllNutrients,
+} from "@/services/nourish/portion-math";
+import {
   findFoodDefinition,
   calculateFoodMacros,
 } from "@/data/foods";
@@ -266,18 +270,32 @@ export async function resolveStage1(
     const parsed = parseLeadingQuantity(segment);
     const candidateName = parsed.name || segment;
 
-    // 1. Exact saved food
+    // 1. Exact saved food — use the single shared portion conversion engine
+    //    so all known macros and micronutrients scale together and unknown
+    //    household weights are never mistaken for serving counts.
     const savedFood = matchSavedFood(candidateName, [...saved]);
     if (savedFood) {
       const draft = savedFoodToDraft(savedFood);
-      if (parsed.amount !== undefined && parsed.amount > 0 && parsed.amount !== 1) {
-        draft.calories = Math.round(draft.calories * parsed.amount);
-        draft.protein = Math.round(draft.protein * parsed.amount * 10) / 10;
-        draft.carbs = Math.round(draft.carbs * parsed.amount * 10) / 10;
-        draft.fat = Math.round(draft.fat * parsed.amount * 10) / 10;
-        draft.qty = parsed.unit
-          ? `${formatAmount(parsed.amount)} ${parsed.unit}`
-          : `${formatAmount(parsed.amount)} ${parsed.amount === 1 ? "piece" : "pieces"}`;
+      if (parsed.amount !== undefined && parsed.amount > 0) {
+        const scale = resolvePortionScale({
+          basis: savedFood.basis,
+          savedQty: savedFood.qty,
+          eatenAmount: parsed.amount,
+          eatenUnit: parsed.unit,
+        });
+        if (!scale.ok) {
+          unknownSegments.push({ segment, index: i });
+          resolutions.push({
+            segment,
+            status: "unresolved",
+          });
+          continue;
+        }
+        if (scale.factor !== 1) {
+          const scaled = scaleAllNutrients(draft, scale.factor);
+          Object.assign(draft, scaled);
+        }
+        draft.qty = scale.displayQty;
       }
       resolutions.push({
         segment,
