@@ -287,6 +287,7 @@ export function ForgeSession({
   };
 
   const swapWith = (index: number, exercise: CatalogExercise) => {
+    const previous = session;
     update((current) =>
       swapExercise(
         current,
@@ -295,11 +296,25 @@ export function ForgeSession({
           exerciseId: exercise.id,
           name: exercise.name,
           bodyweight: exercise.bodyweight,
+          ...(exercise.loadType ? { loadType: exercise.loadType } : {}),
+          ...(exercise.measurementKind
+            ? { measurementKind: exercise.measurementKind }
+            : {}),
+          ...(exercise.equipmentContext
+            ? { equipmentContext: exercise.equipmentContext }
+            : {}),
+          ...(exercise.loadConvention
+            ? { loadConvention: exercise.loadConvention }
+            : {}),
           ...(exercise.how ? { tip: exercise.how.split(".")[0] ?? "" } : {}),
         },
         new Date(),
       ),
     );
+    showUndoToast({
+      label: `Swapped to ${exercise.name}`,
+      onUndo: () => update(() => previous),
+    });
   };
 
   // Idle session detection (stale for 30+ min)

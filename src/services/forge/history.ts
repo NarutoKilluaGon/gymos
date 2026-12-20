@@ -1,7 +1,10 @@
+import { resolveMeasurementKind } from "@/services/data-contract";
 import {
   bestSet,
+  isTimedExercise,
   isWorkSet,
-  score,
+  setDurationSec,
+  setPerformanceScore,
   workSets,
   type WeightUnit,
 } from "@/services/forge/load";
@@ -141,19 +144,30 @@ export function exerciseHistory(
   );
 }
 
-/** Best score any of these sessions reached on an exercise (0 = none). */
+/** Best comparable score any of these sessions reached on an exercise (0 = none).
+ *  Skips exercises whose measurement kind does not match `expectedKind`. */
 function bestScoreOn(
   sessions: readonly WorkoutSession[],
   exerciseId: string,
+  expectedKind?: ReturnType<typeof resolveMeasurementKind>,
 ): number {
   let best = 0;
 
   for (const other of sessions) {
     for (const done of other.exercises) {
       if (done.exerciseId !== exerciseId) continue;
+      if (
+        expectedKind &&
+        resolveMeasurementKind(done) !== expectedKind
+      ) {
+        continue;
+      }
 
       for (const set of workSets(done)) {
-        best = Math.max(best, score(other, done, set));
+        const perf = setPerformanceScore(other, done, set);
+        if (perf.kind !== "none") {
+          best = Math.max(best, perf.value);
+        }
       }
     }
   }
@@ -166,6 +180,7 @@ function bestScoreOn(
  * An exercise with no earlier history can't be a PR (there is nothing to
  * beat), so a first-ever session never reports a false record. Its best set
  * still becomes the stored record: see `personalRecords`.
+ * Never uses assumed bodyweight to announce a record.
  */
 export function detectPrs(
   sessions: readonly WorkoutSession[],
@@ -180,13 +195,28 @@ export function detectPrs(
 
     if (!best) continue;
 
-    const previousBest = bestScoreOn(earlier, exercise.exerciseId);
+    // Never announce a bodyweight load PR when bodyweight was not recorded.
+    if (
+      exercise.bodyweight &&
+      typeof session.bodyweightKg !== "number" &&
+      (best.weight ?? 0) === 0
+    ) {
+      continue;
+    }
 
-    if (previousBest > 0 && score(session, exercise, best) > previousBest) {
+    const kind = resolveMeasurementKind(exercise);
+    const perf = setPerformanceScore(session, exercise, best);
+    if (perf.kind === "none") continue;
+
+    const previousBest = bestScoreOn(earlier, exercise.exerciseId, kind);
+
+    if (previousBest > 0 && perf.value > previousBest) {
       prs.push({
         exerciseId: exercise.exerciseId,
-        weight: best.weight ?? 0,
-        reps: best.reps,
+        weight: isTimedExercise(exercise) ? 0 : (best.weight ?? 0),
+        reps: isTimedExercise(exercise)
+          ? (setDurationSec(exercise, best) ?? best.reps)
+          : best.reps,
         unit: best.unit ?? unit,
       });
     }
@@ -215,20 +245,22 @@ export function personalRecords(
 
       if (!set) continue;
 
-      const points = score(session, exercise, set);
+      const perf = setPerformanceScore(session, exercise, set);
 
-      if (points <= 0) continue;
+      if (perf.kind === "none" || perf.value <= 0) continue;
 
       const current = best[exercise.exerciseId];
 
-      if (current && points <= current.points) continue;
+      if (current && perf.value <= current.points) continue;
 
       best[exercise.exerciseId] = {
-        points,
+        points: perf.value,
         record: {
           exerciseId: exercise.exerciseId,
-          weight: set.weight ?? 0,
-          reps: set.reps,
+          weight: isTimedExercise(exercise) ? 0 : (set.weight ?? 0),
+          reps: isTimedExercise(exercise)
+            ? (setDurationSec(exercise, set) ?? set.reps)
+            : set.reps,
           unit: set.unit ?? unit,
           timestamp: session.endedAt ?? session.startedAt,
         },

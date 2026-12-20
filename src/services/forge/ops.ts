@@ -1,3 +1,14 @@
+import {
+  resolveEquipmentContext,
+  resolveLoadConvention,
+  resolveMeasurementKind,
+} from "@/services/data-contract";
+import type {
+  EquipmentContext,
+  LoadConvention,
+  LoadType,
+  MeasurementKind,
+} from "@/types/forge";
 import type {
   WorkoutExercise,
   WorkoutSession,
@@ -365,7 +376,15 @@ export const appendExercise = (
 ): WorkoutSession =>
   touch({ ...session, exercises: [...session.exercises, exercise] }, now);
 
-/** Replace an exercise's identity but keep its sets. */
+/**
+ * Safely swap an exercise mid-session.
+ * - Completed sets stay under their ORIGINAL exercise block (never rewritten).
+ * - Only pending (uncompleted) sets are replaced by a new exercise block with
+ *   its own measurement kind, equipment context, load convention, and fresh
+ *   uncompleted sets.
+ * - If no sets are completed yet, replaces the block in place while clearing
+ *   incompatible measurement types and fields.
+ */
 export const swapExercise = (
   session: WorkoutSession,
   exerciseIndex: number,
@@ -374,27 +393,113 @@ export const swapExercise = (
     name: string;
     bodyweight: boolean;
     tip?: string;
+    loadType?: LoadType;
+    measurementKind?: MeasurementKind;
+    equipmentContext?: EquipmentContext;
+    loadConvention?: LoadConvention;
   },
   now: Date,
-): WorkoutSession =>
-  touch(
-    mapExercise(session, exerciseIndex, (exercise) => {
-      const { tip, bodyweight, progressed, ...rest } = exercise;
+  newId: () => string = createId,
+): WorkoutSession => {
+  const original = session.exercises[exerciseIndex];
+  if (!original) return session;
 
-      void tip;
-      void bodyweight;
-      void progressed;
+  const measurementKind = resolveMeasurementKind({
+    measurementKind: replacement.measurementKind,
+    loadType: replacement.loadType,
+    bodyweight: replacement.bodyweight,
+  });
+  const equipmentContext = resolveEquipmentContext({
+    equipmentContext: replacement.equipmentContext,
+    loadType: replacement.loadType,
+    bodyweight: replacement.bodyweight,
+  });
+  const loadConvention = resolveLoadConvention({
+    loadConvention: replacement.loadConvention,
+    loadType: replacement.loadType,
+    measurementKind,
+  });
 
-      return {
-        ...rest,
-        exerciseId: replacement.exerciseId,
-        name: replacement.name,
-        ...(replacement.bodyweight ? { bodyweight: true } : {}),
-        ...(replacement.tip ? { tip: replacement.tip } : {}),
-      };
-    }),
-    now,
+  const completedSets = original.sets.filter((set) => set.completed);
+  const pendingCount = original.sets.filter((set) => !set.completed).length;
+
+  const buildFreshSet = (template?: WorkoutSet): WorkoutSet => {
+    const base: WorkoutSet = {
+      id: newId(),
+      reps: measurementKind === "timed" ? 0 : (template?.measurementKind === measurementKind ? template.reps : 0),
+      completed: false,
+      measurementKind,
+      loadConvention,
+    };
+    if (template?.unit) base.unit = template.unit;
+    if (measurementKind === "timed") {
+      base.durationSec = 0;
+    } else if (measurementKind === "distance") {
+      base.distanceM = 0;
+      base.durationSec = 0;
+    } else if (measurementKind === "assisted_reps") {
+      base.assistance = 0;
+      base.weight = 0;
+    } else {
+      base.weight = 0;
+    }
+    return base;
+  };
+
+  // Preserve completed sets under their original exercise and insert a new block for pending work.
+  if (completedSets.length > 0) {
+    const keptOriginal: WorkoutExercise = {
+      ...original,
+      sets: completedSets,
+    };
+
+    const replacementBlock: WorkoutExercise = {
+      id: newId(),
+      exerciseId: replacement.exerciseId,
+      name: replacement.name,
+      ...(replacement.bodyweight ? { bodyweight: true } : {}),
+      ...(replacement.loadType ? { loadType: replacement.loadType } : {}),
+      measurementKind,
+      equipmentContext,
+      loadConvention,
+      ...(replacement.tip ? { tip: replacement.tip } : {}),
+      substitutedFromExerciseId: original.exerciseId,
+      substitutedFromName: original.name,
+      sets: Array.from({ length: Math.max(1, pendingCount) }, () => buildFreshSet()),
+    };
+
+    const exercises = [...session.exercises];
+    exercises.splice(exerciseIndex, 1, keptOriginal, replacementBlock);
+    return touch({ ...session, exercises: dropOrphanGroups(exercises) }, now);
+  }
+
+  // No completed sets: replace in place, clearing incompatible measurement fields & types.
+  const freshSets =
+    original.sets.length > 0
+      ? original.sets.map((s) => buildFreshSet(s))
+      : [buildFreshSet()];
+
+  const replaced: WorkoutExercise = {
+    id: original.id,
+    exerciseId: replacement.exerciseId,
+    name: replacement.name,
+    ...(replacement.bodyweight ? { bodyweight: true } : {}),
+    ...(replacement.loadType ? { loadType: replacement.loadType } : {}),
+    measurementKind,
+    equipmentContext,
+    loadConvention,
+    ...(replacement.tip ? { tip: replacement.tip } : {}),
+    ...(original.group ? { group: original.group } : {}),
+    substitutedFromExerciseId: original.exerciseId,
+    substitutedFromName: original.name,
+    sets: freshSets,
+  };
+
+  const exercises = session.exercises.map((ex, i) =>
+    i === exerciseIndex ? replaced : ex,
   );
+  return touch({ ...session, exercises }, now);
+};
 
 /** Done and total set counts (warm-ups excluded from both). */
 export function setCounts(session: WorkoutSession): {

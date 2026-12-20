@@ -30,10 +30,10 @@ describe("load maths", () => {
     expect(score({}, { bodyweight: false }, set(60, 30))).toBe(120);
     expect(score({}, { bodyweight: false }, set(0, 12))).toBe(12);
   });
-  it("bodyweight load adds body weight and clamps at zero", () => {
+  it("bodyweight load adds recorded body weight, clamps at zero, and never assumes 70 kg", () => {
     expect(loadKg({ bodyweightKg: 80 }, { bodyweight: true }, set(10, 5))).toBe(90);
     expect(loadKg({ bodyweightKg: 80 }, { bodyweight: true }, set(-200, 5))).toBe(0);
-    expect(loadKg({}, { bodyweight: true }, set(0, 5))).toBe(70);
+    expect(loadKg({}, { bodyweight: true }, set(0, 5))).toBe(0);
   });
   it("volume skips warm-ups and undone sets", () => {
     const s = session("2026-01-01", [ex("a", [set(50, 10), set(20, 10, { warmup: true }), set(50, 10, { completed: false })])]);
