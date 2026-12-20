@@ -71,7 +71,7 @@ describe("Part 5a: Rep Target Parsing & Progression", () => {
     expect(bottomReps("AMRAP")).toBe(0);
   });
 
-  it("progresses fixed reps when every set hits the target", () => {
+  it("prefills fixed reps without auto-raising after one session", () => {
     const bench = { id: "bench", name: "Bench", bodyweight: false };
     const target = { sets: 3, reps: "5", weight: 80 };
     const prev = [set(80, 5), set(80, 5), set(80, 5)];
@@ -85,12 +85,12 @@ describe("Part 5a: Rep Target Parsing & Progression", () => {
       newId: id,
     });
 
-    expect(built.progressed).toBe(true);
-    expect(built.sets[0].weight).toBe(82.5);
+    expect(built.progressed).toBeUndefined();
+    expect(built.sets[0].weight).toBe(80);
     expect(built.sets[0].reps).toBe(5);
   });
 
-  it("progresses range reps when every set hits the upper bound", () => {
+  it("prefills range reps without auto-raising after one session", () => {
     const bench = { id: "bench", name: "Bench", bodyweight: false };
     const target = { sets: 3, reps: "8-10", weight: 60 };
     const prev = [set(60, 10), set(60, 10), set(60, 10)];
@@ -104,17 +104,16 @@ describe("Part 5a: Rep Target Parsing & Progression", () => {
       newId: id,
     });
 
-    expect(built.progressed).toBe(true);
-    expect(built.sets[0].weight).toBe(62.5);
-    expect(built.sets[0].reps).toBe(8);
+    expect(built.progressed).toBeUndefined();
+    expect(built.sets[0].weight).toBe(60);
+    expect(built.sets[0].reps).toBe(10);
   });
 
-  it("AMRAP with minimum: progresses when every set reaches min + AMRAP_PROGRESSION_MARGIN (2)", () => {
+  it("AMRAP with minimum: prefills previous values without auto-raising after one session", () => {
     const bench = { id: "bench", name: "Bench", bodyweight: false };
     const target = { sets: 3, reps: "8+", weight: 70 };
     expect(AMRAP_PROGRESSION_MARGIN).toBe(2);
 
-    // Reached 8+2 = 10 on all sets -> should progress
     const prevSuccess = [set(70, 10), set(70, 10), set(70, 11)];
     const builtSuccess = buildExercise({
       exercise: bench,
@@ -124,9 +123,9 @@ describe("Part 5a: Rep Target Parsing & Progression", () => {
       unit: "kg",
       newId: id,
     });
-    expect(builtSuccess.progressed).toBe(true);
-    expect(builtSuccess.sets[0].weight).toBe(72.5);
-    expect(builtSuccess.sets[0].reps).toBe(8);
+    expect(builtSuccess.progressed).toBeUndefined();
+    expect(builtSuccess.sets[0].weight).toBe(70);
+    expect(builtSuccess.sets[0].reps).toBe(10);
 
     // Reached only 9 on one set (< 10) -> does NOT progress
     const prevMiss = [set(70, 10), set(70, 9), set(70, 10)];

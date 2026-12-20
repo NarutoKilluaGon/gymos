@@ -75,11 +75,11 @@ describe("build / progression / deload", () => {
     expect(e.sets.length).toBe(3);
     expect(e.sets[0]).toMatchObject({ weight: 60, reps: 8, completed: false });
   });
-  it("progresses when every set hit the top of the range", () => {
+  it("prefills previous values without auto-raising after one session", () => {
     const prev = [set(60, 10), set(60, 10), set(60, 10)];
     const e = buildExercise({ exercise: bench, target, previous: prev, deload: false, unit: "kg", newId: id });
-    expect(e.progressed).toBe(true);
-    expect(e.sets[0]).toMatchObject({ weight: 62.5, reps: 8 });
+    expect(e.progressed).toBeUndefined();
+    expect(e.sets[0]).toMatchObject({ weight: 60, reps: 10 });
   });
   it("does not progress if one set missed", () => {
     const prev = [set(60, 10), set(60, 9), set(60, 10)];
@@ -87,10 +87,10 @@ describe("build / progression / deload", () => {
     expect(e.progressed).toBeUndefined();
     expect(e.sets[1]).toMatchObject({ weight: 60, reps: 9 });
   });
-  it("lb steps by 5", () => {
+  it("prefills previous lb weight without auto-raising", () => {
     const prev = [set(135, 10, { unit: "lb" })];
     const e = buildExercise({ exercise: bench, target: { ...target, sets: 1 }, previous: prev, deload: false, unit: "lb", newId: id });
-    expect(e.sets[0].weight).toBe(140);
+    expect(e.sets[0].weight).toBe(135);
   });
   it("deload cuts sets and load, never progresses", () => {
     const prev = [set(100, 10), set(100, 10), set(100, 10), set(100, 10), set(100, 10)];
@@ -99,9 +99,9 @@ describe("build / progression / deload", () => {
     expect(e.sets[0].weight).toBe(90);
     expect(e.progressed).toBeUndefined();
   });
-  it("deload keeps at least 2 sets", () => {
+  it("deload cuts sets to 60% and never increases set count", () => {
     const e = buildExercise({ exercise: bench, target: { ...target, sets: 2 }, previous: null, deload: true, unit: "kg", newId: id });
-    expect(e.sets.length).toBe(2);
+    expect(e.sets.length).toBe(1);
   });
   it("backdated sessions sit at noon with no duration", () => {
     const s = buildSession({ name: "x", date: "2026-02-03", exercises: [], backdated: true, newId: id });

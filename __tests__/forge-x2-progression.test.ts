@@ -13,6 +13,7 @@ function makeSession(date: string, exerciseId: string, reps: number, weightKg: n
         id: `we-${date}`,
         exerciseId,
         name: "Incline Dumbbell Press",
+        loadType: "dumbbell",
         repTarget: "8-10",
         sets: [
           { id: "s1", reps, weight: weightKg, unit: "kg", completed: true },
@@ -25,10 +26,12 @@ function makeSession(date: string, exerciseId: string, reps: number, weightKg: n
 }
 
 describe("Batch X2: Progression suggestion in Forge", () => {
+  const NOW = new Date("2026-10-15T12:00:00Z");
   const exercise: WorkoutExercise = {
     id: "we-current",
     exerciseId: "incline-db-press",
     name: "Incline Dumbbell Press",
+    loadType: "dumbbell",
     repTarget: "8-10",
     sets: [
       { id: "s1", reps: 10, weight: 10, unit: "kg", completed: false },
@@ -45,11 +48,12 @@ describe("Batch X2: Progression suggestion in Forge", () => {
       sessions: [s1, s2],
       unit: "kg",
       enabled: true,
+      now: NOW,
     });
 
     expect(suggestion).not.toBeNull();
     expect(suggestion?.suggestedWeight).toBe(12.5); // 10 kg + 2.5 kg step
-    expect(suggestion?.text).toBe("Try 12.5 kg today");
+    expect(suggestion?.text).toBe("Try 12.5 kg each today");
   });
 
   it("formats weight and text correctly for lb", () => {
@@ -61,11 +65,12 @@ describe("Batch X2: Progression suggestion in Forge", () => {
       sessions: [s1, s2],
       unit: "lb",
       enabled: true,
+      now: NOW,
     });
 
     expect(suggestion).not.toBeNull();
     expect(suggestion?.unit).toBe("lb");
-    expect(suggestion?.text).toMatch(/Try \d+(\.\d+)? lb today/);
+    expect(suggestion?.text).toMatch(/Try \d+(\.\d+)? lb( each)? today/);
   });
 
   it("returns null when user missed top reps in one of the sessions", () => {

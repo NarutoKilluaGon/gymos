@@ -425,7 +425,11 @@ export function ForgeSession({
               exercise,
               sessions: data.sessions,
               unit,
-              enabled: (data.settings as any)?.progressionSuggestions !== false,
+              enabled:
+                data.settings.suggestionsEnabled !== false &&
+                (data.settings as { progressionSuggestions?: boolean })
+                  .progressionSuggestions !== false,
+              equipmentPresets: data.settings.equipmentIncrements,
             });
 
             return (
