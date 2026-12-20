@@ -6,7 +6,6 @@ import { checkSessionLengthDrift } from "./session-length-drift";
 import { checkConsistency } from "./consistency";
 import { checkVolumeBalance } from "./volume-balance";
 import { checkCalorieAdherence } from "./calorie-adherence";
-import { checkSleepTraining } from "./sleep-training";
 import { checkWeightWaistPace } from "./weight-waist-pace";
 import { checkEraResult } from "./era-result";
 
@@ -18,7 +17,6 @@ export const ALL_COMPASS_RULES: readonly CompassRule[] = [
   checkConsistency,
   checkVolumeBalance,
   checkCalorieAdherence,
-  checkSleepTraining,
   checkWeightWaistPace,
   checkEraResult,
 ] as const;

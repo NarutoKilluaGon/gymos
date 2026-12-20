@@ -1,5 +1,14 @@
 # GymOS v1 Architecture & Implementation Plan (`docs/design/l-quiet/PLAN-v1.md`)
 
+## Progress feedback update — 2026-12-20
+
+- **Weight trends:** use the median of slopes between recent daily readings, instead of only the first and last readings. Require 6 distinct weigh-in days spanning at least 14 calendar days within the last 28 days, including a reading in the last 7 days. These are product evidence gates, not clinical thresholds. One unusual reading has less influence; insufficient or stale data shows an explanation.
+- **Calorie targets:** remove automatic numeric changes derived from weight slope. Manual target editing remains. Weight alone and food logs of unknown completeness cannot justify a precise adjustment.
+- **Weekly nutrition read:** label totals as logged food, acknowledge missing entries, and ask users to review protein logs before adding food.
+- **Sleep/training insight:** pause it. The old rule compared unlike workouts and counted only low-volume sessions. Reintroducing it requires comparable workouts, complete sleep windows, and all eligible sessions in both comparison groups.
+- **Not yet addressed:** diary completion status, the other Compass rules, and visual redesign. This update does not validate every insight in the app.
+
+
 This plan coordinates the execution of **Master Prompt 3: GymOS v1 Release Readiness, Data Instrumentation, Module Polish, Body, and Compass**.
 
 ---

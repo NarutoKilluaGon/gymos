@@ -194,21 +194,7 @@ describe("sleep/training copy", () => {
     expect(checkSleepTraining(sleepContrastContext(0, 4))).toBeNull();
   });
 
-  it("reports the contrast in both directions and rules out causation", () => {
-    const finding = checkSleepTraining(sleepContrastContext(4, 4));
-
-    expect(finding).not.toBeNull();
-    expect(finding?.sentence).toBe(
-      "You logged lower volume after short-sleep nights on 4 of 8 occasions. This is a pattern in your logs, not a cause.",
-    );
-    expect(finding?.evidence).toContain("4 short-sleep vs 4 normal-sleep");
-    expect(finding?.sentence.length).toBeLessThanOrEqual(
-      COMPASS_CONSTANTS.MAX_SENTENCE_LENGTH,
-    );
-
-    const lower = finding!.sentence.toLowerCase();
-    for (const word of COMPASS_CONSTANTS.BANNED_CAUSAL_WORDS) {
-      expect(lower).not.toContain(word);
-    }
+  it("does not infer an association from groups containing only low-volume workouts", () => {
+    expect(checkSleepTraining(sleepContrastContext(4, 4))).toBeNull();
   });
 });

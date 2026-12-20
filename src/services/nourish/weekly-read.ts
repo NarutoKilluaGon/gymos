@@ -1,6 +1,5 @@
 import { daysOnTarget, mealByMeal, type DayView } from "@/services/nourish/insights";
 import { groupIntoOccasions } from "@/services/nourish/timeline-occasions";
-import { suggestCalorieAdjustment } from "@/services/nourish/weight";
 import type { NourishSettings } from "@/types/nourish";
 import { dateFromKey } from "@/utils/date";
 
@@ -53,35 +52,21 @@ export function buildWeeklyRead(input: {
   const actions: { do: string; why: string }[] = [];
   const notes: string[] = [];
 
-  if (input.weightSlope !== null) {
-    const adjustment = suggestCalorieAdjustment(
-      input.settings.weeklyRate,
-      input.weightSlope,
-    );
-
-    if (adjustment !== 0) {
-      actions.push({
-        do: `Change your calorie target by ${adjustment > 0 ? "+" : ""}${adjustment} kcal a day`,
-        why: `Your weight is moving ${input.weightSlope >= 0 ? "+" : ""}${input.weightSlope.toFixed(2)} kg/week against a ${input.settings.weeklyRate >= 0 ? "+" : ""}${input.settings.weeklyRate} kg/week goal.`,
-      });
-    } else {
-      notes.push("Your weight trend matches your goal.");
-    }
+  if (input.weightSlope !== null && Number.isFinite(input.weightSlope)) {
+    notes.push(`Recent weight trend: ${input.weightSlope >= 0 ? "+" : ""}${input.weightSlope.toFixed(2)} kg/week. This alone does not tell us how to change your calorie target.`);
   }
 
   if (avgProtein < input.settings.protein * 0.9) {
-    const gap = round(input.settings.protein - avgProtein);
-
     actions.push({
       do: weakest
-        ? `Add about ${gap}g of protein, starting with ${weakest.slot}`
-        : `Add about ${gap}g of protein a day`,
+        ? `Review your protein logs, starting with ${weakest.slot}`
+        : "Review your protein logs",
       why: weakest
-        ? `You average ${round(avgProtein)}g against a ${input.settings.protein}g target, and ${weakest.slot} is your lightest meal at ${round(weakest.protein)}g.`
-        : `You average ${round(avgProtein)}g against a ${input.settings.protein}g target.`,
+        ? `Your logs average ${round(avgProtein)}g against a ${input.settings.protein}g target, and ${weakest.slot} is your lightest meal at ${round(weakest.protein)}g. Check for missing entries before changing what you eat.`
+        : `Your logs average ${round(avgProtein)}g against a ${input.settings.protein}g target. Check for missing entries before changing what you eat.`,
     });
   } else {
-    notes.push(`Protein is on target at ${round(avgProtein)}g a day.`);
+    notes.push(`Logged protein averages ${round(avgProtein)}g a day against your ${input.settings.protein}g target.`);
   }
 
   const hungry = rows.find((row) => {
@@ -147,7 +132,8 @@ export function buildWeeklyRead(input: {
   }
 
   const summary = [
-    `Across ${plural(logged.length, "logged day")} you averaged ${round(avgCalories)} kcal and ${round(avgProtein)}g protein, landing within 10% of your budget on ${onTarget}.`,
+    `Across ${plural(logged.length, "logged day")} your entries averaged ${round(avgCalories)} kcal and ${round(avgProtein)}g protein, landing within 10% of your budget on ${onTarget}.`,
+    "These totals may be incomplete if some food was not logged.",
     ...notes,
   ].join(" ");
 
