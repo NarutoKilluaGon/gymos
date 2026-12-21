@@ -253,7 +253,7 @@ describe("Step 02: Forge unified equipment-aware progression", () => {
     ).toBeNull();
   });
 
-  it("uses compatible working-set load instead of a session max spike", () => {
+  it("suppresses single-load suggestion for mixed working-set loads (e.g. 40 kg / 60 kg)", () => {
     const ex: WorkoutExercise = {
       id: "e1",
       exerciseId: "barbell-bench",
@@ -273,7 +273,7 @@ describe("Step 02: Forge unified equipment-aware progression", () => {
       now: NOW,
     });
 
-    // Compatible working load is 40 kg (not the 60 kg single set spike)
-    expect(suggestion?.suggestedWeight).toBe(42.5);
+    // R07: Mixed loads are never flattened to a single load step.
+    expect(suggestion).toBeNull();
   });
 });

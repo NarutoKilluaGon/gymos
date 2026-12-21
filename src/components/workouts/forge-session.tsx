@@ -287,33 +287,65 @@ export function ForgeSession({
   };
 
   const swapWith = (index: number, exercise: CatalogExercise) => {
-    const previous = session;
-    update((current) =>
-      swapExercise(
-        current,
-        index,
-        {
-          exerciseId: exercise.id,
-          name: exercise.name,
-          bodyweight: exercise.bodyweight,
-          ...(exercise.loadType ? { loadType: exercise.loadType } : {}),
-          ...(exercise.measurementKind
-            ? { measurementKind: exercise.measurementKind }
-            : {}),
-          ...(exercise.equipmentContext
-            ? { equipmentContext: exercise.equipmentContext }
-            : {}),
-          ...(exercise.loadConvention
-            ? { loadConvention: exercise.loadConvention }
-            : {}),
-          ...(exercise.how ? { tip: exercise.how.split(".")[0] ?? "" } : {}),
-        },
-        new Date(),
-      ),
+    const originalBlock = session.exercises[index];
+    if (!originalBlock) return;
+    const originalSnapshot = {
+      ...originalBlock,
+      sets: originalBlock.sets.map((s) => ({ ...s })),
+    };
+
+    const swapped = swapExercise(
+      session,
+      index,
+      {
+        exerciseId: exercise.id,
+        name: exercise.name,
+        bodyweight: exercise.bodyweight,
+        ...(exercise.loadType ? { loadType: exercise.loadType } : {}),
+        ...(exercise.measurementKind
+          ? { measurementKind: exercise.measurementKind }
+          : {}),
+        ...(exercise.equipmentContext
+          ? { equipmentContext: exercise.equipmentContext }
+          : {}),
+        ...(exercise.loadConvention
+          ? { loadConvention: exercise.loadConvention }
+          : {}),
+        ...(exercise.how ? { tip: exercise.how.split(".")[0] ?? "" } : {}),
+      },
+      new Date(),
     );
+    const createdReplacementId = swapped.exercises.find(
+      (ex) =>
+        ex.id !== originalBlock.id &&
+        ex.substitutedFromExerciseId === originalBlock.exerciseId &&
+        !session.exercises.some((prev) => prev.id === ex.id),
+    )?.id;
+
+    update(() => swapped);
+
+    // R09: Scoped Undo — restore ONLY the swapped exercise block(s) by ID so
+    // any unrelated sets completed after the swap are preserved!
     showUndoToast({
       message: `Swapped to ${exercise.name}`,
-      onUndo: () => update(() => previous),
+      onUndo: () =>
+        update((current) => {
+          const exercises = [...current.exercises];
+          const keptIdx = exercises.findIndex((e) => e.id === originalSnapshot.id);
+          if (createdReplacementId) {
+            const repIdx = exercises.findIndex((e) => e.id === createdReplacementId);
+            if (repIdx >= 0) {
+              // Keep any sets completed on the replacement block? Revert only uncompleted swap.
+              const hasNewWork = exercises[repIdx]!.sets.some((s) => s.completed);
+              if (hasNewWork) return current;
+              exercises.splice(repIdx, 1);
+            }
+          }
+          if (keptIdx >= 0) {
+            exercises[keptIdx] = originalSnapshot;
+          }
+          return { ...current, exercises };
+        }),
     });
   };
 
@@ -447,7 +479,10 @@ export function ForgeSession({
                   update((current) => {
                     const updatedExercises = [...current.exercises];
                     const targetEx = { ...updatedExercises[index] };
-                    targetEx.sets = targetEx.sets.map((s) => (s.completed ? s : { ...s, weight: newWeight }));
+                    // R07: Never overwrite completed sets OR warm-up sets!
+                    targetEx.sets = targetEx.sets.map((s) =>
+                      s.completed || s.warmup ? s : { ...s, weight: newWeight },
+                    );
                     updatedExercises[index] = targetEx;
                     return { ...current, exercises: updatedExercises };
                   });

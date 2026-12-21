@@ -144,6 +144,25 @@ export function exerciseHistory(
   );
 }
 
+function comparablePerformanceValue(
+  session: Pick<WorkoutSession, "bodyweightKg">,
+  exercise: Pick<WorkoutExercise, "bodyweight" | "loadType" | "measurementKind">,
+  set: WorkoutSet,
+): { kind: string; value: number } {
+  const perf = setPerformanceScore(session, exercise, set);
+  // R08: For pure bodyweight exercises with NO added load, compare reps directly
+  // so logging a bodyweight number for the first time never turns the same
+  // 10 reps into a fake strength PR.
+  if (
+    exercise.bodyweight &&
+    (set.weight ?? 0) === 0 &&
+    resolveMeasurementKind(exercise) === "bodyweight_reps"
+  ) {
+    return { kind: "reps", value: Math.max(0, set.reps) };
+  }
+  return perf;
+}
+
 /** Best comparable score any of these sessions reached on an exercise (0 = none).
  *  Skips exercises whose measurement kind does not match `expectedKind`. */
 function bestScoreOn(
@@ -164,7 +183,7 @@ function bestScoreOn(
       }
 
       for (const set of workSets(done)) {
-        const perf = setPerformanceScore(other, done, set);
+        const perf = comparablePerformanceValue(other, done, set);
         if (perf.kind !== "none") {
           best = Math.max(best, perf.value);
         }
@@ -205,7 +224,7 @@ export function detectPrs(
     }
 
     const kind = resolveMeasurementKind(exercise);
-    const perf = setPerformanceScore(session, exercise, best);
+    const perf = comparablePerformanceValue(session, exercise, best);
     if (perf.kind === "none") continue;
 
     const previousBest = bestScoreOn(earlier, exercise.exerciseId, kind);

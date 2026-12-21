@@ -113,8 +113,12 @@ function compatibleWorkingLoad(
     .sort((a, b) => a - b);
 
   if (loads.length === 0) return 0;
-  // Use the lowest compatible working-set load rather than a single top-set max spike.
-  return loads[0];
+  // R07: Suppress a single-load recommendation when working sets use mixed loads
+  // (e.g. top set 50 kg + back-off 30 kg) so we never flatten a top set to 32.5 kg.
+  const min = loads[0]!;
+  const max = loads[loads.length - 1]!;
+  if (max - min > 0.01) return 0;
+  return min;
 }
 
 function formatLoadConventionLabel(convention: LoadConvention): string {

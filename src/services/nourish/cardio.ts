@@ -140,7 +140,11 @@ export function estimateCardio(
 ): CardioEstimate | null {
   const clean = text.trim();
   if (!clean) return null;
-  const lower = clean.toLowerCase();
+  // Normalize thousands separators ("10,000 steps" -> "10000 steps")
+  const lower = clean.toLowerCase().replace(/(\d),(?=\d{3}\b)/g, "$1");
+
+  // R05 / C21: Negated phrases NEVER produce a completed cardio estimate, even on direct calls.
+  if (NEGATED_CARDIO_PATTERN.test(lower)) return null;
 
   // 1. FLOORS / STAIRS
   const floors = lower.match(
@@ -173,25 +177,52 @@ export function estimateCardio(
   const matchedDef = matchCardioActivity(lower);
 
   // Reject explicit negative durations or distances (e.g. "-20 min walk")
-  if (/(?:^|\s)-\s*\d+(?:\.\d+)?\s*(?:min|mins|minutes|hr|hrs|hours?|h|km|kms|mi|miles?|m|steps?)\b/i.test(lower)) {
+  if (/(?:^|\s)-\s*\d+(?:\.\d+)?\s*(?:sec|secs|seconds?|min|mins|minutes?|hr|hrs|hours?|h|km|kms|mi|miles?|m|steps?)\b/i.test(lower)) {
     return null;
   }
 
-  // 3. PARSE DURATION (sum hours AND minutes, plus colon H:MM format)
-  // m alone is NOT minutes (it may be meters in "1000m swim")
-  const colonMatch = lower.match(/\b(\d{1,2}):([0-5]\d)\b/);
-  const hoursMatch = lower.match(/\b(\d+(?:\.\d+)?)\s*(?:hr|hrs|hours?|h)\b/i);
-  const minsMatch = lower.match(
-    /\b(\d+(?:\.\d+)?)\s*(?:min|mins|minutes)\b/i,
+  // R05 / C11: Parse pace ("at 6 min/km", "6:00/km", "8 min/mi") BEFORE duration
+  // so "6 min/km" is NEVER mistaken for a 6-minute run!
+  const paceMatch = lower.match(
+    /\b(?:at\s+)?(\d+(?:\.\d+)?)(?::([0-5]\d))?\s*(?:min(?:ute)?s?)?\s*\/\s*(km|mi|mile)\b/i,
+  );
+  const paceMinPerUnit = paceMatch
+    ? Number(paceMatch[1]) + (paceMatch[2] ? Number(paceMatch[2]) / 60 : 0)
+    : undefined;
+  const paceUnit = paceMatch ? paceMatch[3]!.toLowerCase() : undefined;
+  const lowerWithoutPace = paceMatch ? lower.replace(paceMatch[0], " ") : lower;
+
+  // R05 / C24: Parse explicit user-reported calories ("burned 200 kcal").
+  const userKcalMatch = lowerWithoutPace.match(
+    /\b(?:burned|burn|burnt)?\s*(\d+(?:\.\d+)?)\s*(?:k?cal(?:ories?)?)\b/i,
+  );
+  const userReportedKcal = userKcalMatch ? Math.round(Number(userKcalMatch[1])) : undefined;
+
+  // 3. PARSE DURATION (sum hours, minutes [singular or plural], seconds, or colon H:MM)
+  // m alone is NOT minutes (it may be meters in "1000m swim" or "swim 1000m")
+  const colonMatch = lowerWithoutPace.match(/\b(\d{1,2}):([0-5]\d)(?::([0-5]\d))?\b/);
+  const hoursMatch = lowerWithoutPace.match(/\b(\d+(?:\.\d+)?)\s*(?:hr|hrs|hours?|h)\b/i);
+  const minsMatch = lowerWithoutPace.match(
+    /\b(\d+(?:\.\d+)?)\s*(?:min|mins|minutes?)\b/i,
+  );
+  const secsMatch = lowerWithoutPace.match(
+    /\b(\d+(?:\.\d+)?)\s*(?:sec|secs|seconds?)\b/i,
   );
 
   let minutes = 0;
-  if (hoursMatch || minsMatch) {
+  if (hoursMatch || minsMatch || secsMatch) {
     const hoursMinutes = hoursMatch ? Number(hoursMatch[1]) * 60 : 0;
     const rawMinutes = minsMatch ? Number(minsMatch[1]) : 0;
-    minutes = Math.round((hoursMinutes + rawMinutes) * 10) / 10;
+    const secMinutes = secsMatch ? Number(secsMatch[1]) / 60 : 0;
+    minutes = Math.round((hoursMinutes + rawMinutes + secMinutes) * 100) / 100;
   } else if (colonMatch) {
-    minutes = Number(colonMatch[1]) * 60 + Number(colonMatch[2]);
+    const a = Number(colonMatch[1]);
+    const b = Number(colonMatch[2]);
+    const c = colonMatch[3] !== undefined ? Number(colonMatch[3]) : undefined;
+    minutes =
+      c !== undefined
+        ? Math.round((a * 60 + b + c / 60) * 100) / 100
+        : a * 60 + b;
   }
 
   // Guard against absurd durations (over 24 hours in one cardio log)
@@ -202,32 +233,53 @@ export function estimateCardio(
   // 4. PARSE DISTANCE & STEPS
   // Avoid matching incomplete "mi" while typing "min"
   let distanceKm: number | undefined;
-  const isTypingMi = /(?:^|\s)\d+(?:\.\d+)?\s*mi$/i.test(lower);
+  const isTypingMi = /(?:^|\s)\d+(?:\.\d+)?\s*mi$/i.test(lowerWithoutPace);
   if (!isTypingMi) {
-    const distMatch = lower.match(
+    const distMatch = lowerWithoutPace.match(
       /\b(\d+(?:\.\d+)?)\s*(km|kms|kilometers?|kilometres?|mi|miles?)\b(?!\w)/i,
     );
-    const metersMatch = !distMatch
-      ? lower.match(/\b(\d+(?:\.\d+)?)\s*m\b(?=\s+(?:swim|swam|run|ran|row|rowed|sprint|lap|laps)\b)/i)
+    const metersBefore = !distMatch
+      ? lowerWithoutPace.match(/\b(\d+(?:\.\d+)?)\s*m\b(?=\s+(?:swim|swam|run|ran|row|rowed|sprint|lap|laps)\b)/i)
       : null;
-    const shorthandKMatch = !distMatch && !metersMatch
-      ? lower.match(/\b(\d+(?:\.\d+)?)k\s*(?:run|jog|walk|race)\b/i)
+    const metersAfter = !distMatch && !metersBefore
+      ? lowerWithoutPace.match(/\b(?:swim|swam|run|ran|row|rowed|sprint|lap|laps)\s+(\d+(?:\.\d+)?)\s*m\b/i)
+      : null;
+    const shorthandKMatch = !distMatch && !metersBefore && !metersAfter
+      ? lowerWithoutPace.match(/\b(\d+(?:\.\d+)?)k\s*(?:run|jog|walk|race)\b/i)
       : null;
     if (distMatch) {
       const val = Number(distMatch[1]);
       const unit = distMatch[2].toLowerCase();
       distanceKm = unit.startsWith("mi") ? val * KM_PER_MILE : val;
       distanceKm = Math.round(distanceKm * 100) / 100;
-    } else if (metersMatch) {
-      const meters = Number(metersMatch[1]);
+    } else if (metersBefore || metersAfter) {
+      const meters = Number((metersBefore ?? metersAfter)![1]);
       distanceKm = Math.round((meters / 1000) * 100) / 100;
     } else if (shorthandKMatch) {
       distanceKm = Math.round(Number(shorthandKMatch[1]) * 100) / 100;
     }
   }
 
+  // Derive duration from distance × pace when pace was specified (e.g. "5 km at 6 min/km" -> 30 min).
+  if (minutes <= 0 && distanceKm && distanceKm > 0 && paceMinPerUnit && paceMinPerUnit > 0) {
+    const distInPaceUnit =
+      paceUnit && paceUnit.startsWith("mi") ? distanceKm / KM_PER_MILE : distanceKm;
+    minutes = Math.round(distInPaceUnit * paceMinPerUnit * 100) / 100;
+  }
+
   // Guard against absurd single-entry distances (> 300 km)
   if (distanceKm !== undefined && (!Number.isFinite(distanceKm) || distanceKm < 0 || distanceKm > 300)) {
+    return null;
+  }
+
+  // R05 / C28: Reject implausible run speed (> 35 km/h, e.g. "run 5 km in 2 min")
+  if (
+    distanceKm &&
+    distanceKm > 0 &&
+    minutes > 0 &&
+    (matchedDef?.id === "running" || matchedDef?.id === "jogging") &&
+    distanceKm / (minutes / 60) > 35
+  ) {
     return null;
   }
 
@@ -245,10 +297,10 @@ export function estimateCardio(
     }
   }
 
-  // 5. PARSE INCLINE & SPEED
+  // 5. PARSE INCLINE & SPEED (preserve negative downhill incline sign!)
   const inclineMatch =
-    lower.match(/\b(?:on\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent)?\s*(?:incline|grade|gradient)\b/i) ||
-    lower.match(/\b(?:incline|grade|gradient)\s*(?:of\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent)?\b/i);
+    lowerWithoutPace.match(/(?:^|\s)(?:on\s+)?(-?\d+(?:\.\d+)?)\s*(?:%|percent)?\s*(?:incline|grade|gradient)\b/i) ||
+    lowerWithoutPace.match(/\b(?:incline|grade|gradient)\s*(?:of\s+)?(-?\d+(?:\.\d+)?)\s*(?:%|percent)?/i);
   const inclinePercent = inclineMatch ? Number(inclineMatch[1]) : 0;
 
   const speedMatch =
@@ -273,12 +325,16 @@ export function estimateCardio(
   if ((isWalk || isRun) && (inclinePercent > 0 || speedKmH !== undefined)) {
     const defaultSpeed = isRun ? 9 : 5;
     const finalSpeed = speedKmH ?? defaultSpeed;
-    effectiveMet = acsmMet(isRun, finalSpeed, inclinePercent);
+    effectiveMet = acsmMet(isRun, finalSpeed, Math.max(0, inclinePercent));
   }
 
-  // Calorie calculation
+  // Calorie calculation — preserve explicit user-reported calories if given!
   let kcal = 0;
-  if (minutes > 0) {
+  let isEstimate = true;
+  if (userReportedKcal !== undefined) {
+    kcal = userReportedKcal;
+    isEstimate = false;
+  } else if (minutes > 0) {
     kcal = Math.round((effectiveMet * weightKg * minutes) / 60);
   } else if (distanceKm) {
     const factor = matchedDef?.distanceFactor ?? (isRun ? 1.0 : isWalk ? 0.55 : 0.4);
@@ -294,7 +350,7 @@ export function estimateCardio(
     }
   } else if (minutes > 0) {
     detail = `${Math.round(minutes)} min`;
-    if (inclinePercent > 0) {
+    if (inclinePercent !== 0) {
       detail += `, ${inclinePercent}% incline`;
     }
     if (speedKmH !== undefined) {
@@ -313,11 +369,11 @@ export function estimateCardio(
     activity: activityId,
     name: activityName,
     detail,
-    minutes: Math.round(minutes),
+    minutes: Math.round(minutes * 10) / 10,
     distanceKm,
     steps,
     kcal,
-    isEstimate: true,
+    isEstimate,
     needsActivity,
   };
 }
