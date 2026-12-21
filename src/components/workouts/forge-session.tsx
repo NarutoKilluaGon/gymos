@@ -46,6 +46,11 @@ import { Screen } from "@/components/ds/screen";
 import { F } from "@/constants/forge-theme";
 import { Q, alpha } from "@/constants/quiet";
 import { useLiveSession, type ForgeData } from "@/hooks/use-forge";
+import {
+  resolveEquipmentContext,
+  resolveLoadConvention,
+  resolveMeasurementKind,
+} from "@/services/data-contract";
 import { parseRepTarget } from "@/services/forge/build";
 import {
   addSet,
@@ -381,6 +386,12 @@ export function ForgeSession({
           {
             text: "Also update plan",
             onPress: () => {
+              const nextMeasurementKind = resolveMeasurementKind(exercise);
+              const nextEquipmentContext = resolveEquipmentContext(exercise);
+              const nextLoadConvention = resolveLoadConvention({
+                ...exercise,
+                measurementKind: nextMeasurementKind,
+              });
               applySwap(index, exercise);
               void updateForgeSettings((current) => ({
                 ...current,
@@ -390,22 +401,50 @@ export function ForgeSession({
                     : {
                         ...plan,
                         updatedAt: new Date().toISOString(),
-                        days: plan.days.map((day) =>
-                          day.id !== dayId
-                            ? day
-                            : {
-                                ...day,
-                                exercises: day.exercises.map((pe) =>
-                                  pe.exerciseId !== oldExerciseId
-                                    ? pe
-                                    : {
-                                        ...pe,
-                                        exerciseId: exercise.id,
-                                        name: exercise.name,
-                                      },
-                                ),
-                              },
-                        ),
+                        days: plan.days.map((day) => {
+                          if (day.id !== dayId) return day;
+                          const targetIdx =
+                            day.exercises[index]?.exerciseId === oldExerciseId
+                              ? index
+                              : day.exercises.findIndex(
+                                  (pe) => pe.exerciseId === oldExerciseId,
+                                );
+                          if (targetIdx < 0) return day;
+                          return {
+                            ...day,
+                            exercises: day.exercises.map((pe, peIdx) => {
+                              if (peIdx !== targetIdx) return pe;
+                              const prevMeasurementKind = resolveMeasurementKind({
+                                measurementKind: pe.measurementKind,
+                              });
+                              const measurementChanged =
+                                prevMeasurementKind !== nextMeasurementKind;
+                              const isNonRepKind =
+                                nextMeasurementKind === "timed" ||
+                                nextMeasurementKind === "distance";
+                              const isWeightIncompatible =
+                                measurementChanged ||
+                                nextMeasurementKind === "timed" ||
+                                nextMeasurementKind === "distance" ||
+                                nextMeasurementKind === "bodyweight_reps";
+                              return {
+                                ...pe,
+                                exerciseId: exercise.id,
+                                name: exercise.name,
+                                measurementKind: nextMeasurementKind,
+                                equipmentContext: nextEquipmentContext,
+                                loadConvention: nextLoadConvention,
+                                ...(isWeightIncompatible ? { weight: 0 } : {}),
+                                ...(measurementChanged && isNonRepKind
+                                  ? { reps: "" }
+                                  : {}),
+                                ...(measurementChanged
+                                  ? { progression: undefined }
+                                  : {}),
+                              };
+                            }),
+                          };
+                        }),
                       },
                 ),
               })).then(() => {

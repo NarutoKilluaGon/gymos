@@ -9,9 +9,18 @@ import { classifyMixedInput } from "@/services/nourish/intent-classifier";
 import {
   resolveStage1,
   resolveSegmentItems,
+  savedFoodToDraft,
+  type ConversionPromptInfo,
 } from "@/services/nourish/resolve-log";
+import {
+  resolvePortionScale,
+  scaleAllNutrients,
+} from "@/services/nourish/portion-math";
 import { pickSlot, slotFromText } from "@/services/nourish/slots";
-import type { SavedFood } from "@/storage/repositories/saved-foods";
+import {
+  updateSavedFood,
+  type SavedFood,
+} from "@/storage/repositories/saved-foods";
 import type { MealSlot } from "@/types/gymos";
 import type { DraftItem } from "@/types/nourish";
 import { getTodayKey } from "@/utils/date";
@@ -23,6 +32,7 @@ export type StagedSegment = {
   status: "matched" | "estimating" | "estimated" | "failed";
   item?: DraftItem;
   error?: string;
+  needsConversion?: ConversionPromptInfo;
 };
 
 export type ReviewState = {
@@ -218,6 +228,7 @@ export function useFoodLogger(input: {
             segment: res.segment,
             status: "failed" as const,
             error: res.reason ?? "Needs your input.",
+            ...(res.needsConversion ? { needsConversion: res.needsConversion } : {}),
           };
         }
         if (!provider) {
@@ -237,14 +248,12 @@ export function useFoodLogger(input: {
 
       if (!provider || unknownSegments.length === 0) {
         const matchedItems = staged.map((s) => s.item).filter(Boolean) as DraftItem[];
-        const hasClarification = staged.some((s) => s.status === "failed");
-        if (matchedItems.length === 0 && !hasClarification) {
-          showToast("Offline and not a food I know. Add it manually.");
-          setManual({ name: trimmed, ...context });
-          return true;
-        }
-        if (matchedItems.length === 0 && !provider) {
-          // Preserve explicit offline/manual flow when no matched items and no provider.
+        const hasLocalClarification = staged.some(
+          (s) =>
+            s.status === "failed" &&
+            !s.error?.startsWith("Offline —"),
+        );
+        if (matchedItems.length === 0 && !hasLocalClarification) {
           showToast("Offline and not a food I know. Add it manually.");
           setManual({ name: trimmed, ...context });
           return true;
@@ -473,6 +482,83 @@ export function useFoodLogger(input: {
     [setReview],
   );
 
+  const applySegmentConversion = useCallback(
+    async (
+      id: string,
+      measurePerServing: number,
+      saveAsServing: boolean,
+    ): Promise<boolean> => {
+      if (!Number.isFinite(measurePerServing) || measurePerServing <= 0) {
+        return false;
+      }
+      const current = reviewRef.current;
+      const target = current?.stagedSegments?.find((s) => s.id === id);
+      const conv = target?.needsConversion;
+      if (!current || !target || !conv) return false;
+
+      const savedFood = saved.find((f) => f.id === conv.savedFoodId);
+      if (!savedFood) return false;
+
+      const nextBasis =
+        conv.basisKind === "per_100ml"
+          ? {
+              kind: "per_100ml" as const,
+              servingVolumeMl: measurePerServing,
+              ...(savedFood.basis?.label ? { label: savedFood.basis.label } : {}),
+              ...(savedFood.basis?.servingMassG
+                ? { servingMassG: savedFood.basis.servingMassG }
+                : {}),
+            }
+          : {
+              kind: "per_100g" as const,
+              servingMassG: measurePerServing,
+              ...(savedFood.basis?.label ? { label: savedFood.basis.label } : {}),
+              ...(savedFood.basis?.servingVolumeMl
+                ? { servingVolumeMl: savedFood.basis.servingVolumeMl }
+                : {}),
+            };
+
+      const draft = savedFoodToDraft({ ...savedFood, basis: nextBasis });
+      const scale = resolvePortionScale({
+        basis: nextBasis,
+        savedQty: savedFood.qty,
+        eatenAmount: conv.eatenAmount,
+        eatenUnit: conv.eatenUnit,
+      });
+      if (!scale.ok) return false;
+
+      if (scale.factor !== 1) {
+        Object.assign(draft, scaleAllNutrients(draft, scale.factor));
+      }
+      draft.qty = scale.displayQty;
+
+      if (saveAsServing) {
+        await updateSavedFood(savedFood.id, { basis: nextBasis });
+      }
+
+      setReview((prev) => {
+        if (!prev?.stagedSegments) return prev;
+        const nextStaged = prev.stagedSegments.map((seg) =>
+          seg.id === id
+            ? {
+                id: seg.id,
+                segment: seg.segment,
+                status: "matched" as const,
+                item: draft,
+              }
+            : seg,
+        );
+        const nextItems = nextStaged
+          .map((seg) => seg.item)
+          .filter(Boolean) as DraftItem[];
+        return { ...prev, stagedSegments: nextStaged, items: nextItems };
+      });
+
+      return true;
+    },
+    [saved, setReview],
+  );
+
   const openManual = useCallback(
     (nameOrSlot: string = "", optionalSlot?: MealSlot) => {
       let name = nameOrSlot;
@@ -563,6 +649,7 @@ export function useFoodLogger(input: {
     openReview,
     openManual,
     retrySegment,
+    applySegmentConversion,
     updateStagedItem,
     removeStagedSegment,
   };

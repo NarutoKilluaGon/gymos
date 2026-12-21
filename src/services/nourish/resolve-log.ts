@@ -74,11 +74,20 @@ export type ResolveOutcome =
 
 export type SegmentStatus = "matched" | "estimated" | "needs-input";
 
+export type ConversionPromptInfo = {
+  savedFoodId: string;
+  savedFoodName: string;
+  basisKind: "per_100g" | "per_100ml";
+  eatenAmount: number;
+  eatenUnit: string;
+};
+
 export type SegmentResolution = {
   segment: string;
   status: SegmentStatus;
   item?: DraftItem;
   reason?: string;
+  needsConversion?: ConversionPromptInfo;
 };
 
 function formatAmount(amount: number): string {
@@ -407,10 +416,22 @@ export async function resolveStage1(
         if (!scale.ok) {
           // V02: Missing personal serving conversion MUST ask the user —
           // never let AI bypass the conversion guard.
+          const needsConversion: ConversionPromptInfo | undefined =
+            savedFood.basis?.kind === "per_100g" ||
+            savedFood.basis?.kind === "per_100ml"
+              ? {
+                  savedFoodId: savedFood.id,
+                  savedFoodName: savedFood.name,
+                  basisKind: savedFood.basis.kind,
+                  eatenAmount: parsed.amount,
+                  eatenUnit: parsed.unit ?? "serving",
+                }
+              : undefined;
           resolutions.push({
             segment,
             status: "needs-input",
             reason: scale.message,
+            ...(needsConversion ? { needsConversion } : {}),
           });
           continue;
         }
@@ -660,35 +681,56 @@ export async function resolveSegments(
   }
 
   const uniqueQueue = Array.from(uniqueSegmentsMap.values());
+  const expandedByIndex = new Map<number, SegmentResolution[]>();
+  const buildExpanded = (): SegmentResolution[] => {
+    const out: SegmentResolution[] = [];
+    for (let idx = 0; idx < resolutions.length; idx++) {
+      const replacement = expandedByIndex.get(idx);
+      if (replacement) {
+        out.push(...replacement);
+      } else {
+        out.push(resolutions[idx]!);
+      }
+    }
+    return out;
+  };
 
   for (let i = 0; i < uniqueQueue.length; i += CONCURRENCY) {
     const chunk = uniqueQueue.slice(i, i + CONCURRENCY);
     await Promise.all(
       chunk.map(async ({ segment, indices }) => {
-        const item = await resolveSingleSegment(segment, provider, options?.fresh);
-        if (item) {
+        // Use the shared multi-item resolver so Kitchen recipe/meal builders
+        // and service callers preserve every food returned by AI in order.
+        const items = await resolveSegmentItems(segment, provider, options?.fresh);
+        if (items.length > 0) {
           for (const index of indices) {
-            resolutions[index] = {
-              segment: resolutions[index]?.segment || segment,
-              status: "estimated",
-              item: { ...item },
-            };
+            const origSegment = resolutions[index]?.segment || segment;
+            expandedByIndex.set(
+              index,
+              items.map((item) => ({
+                segment: origSegment,
+                status: "estimated" as const,
+                item: { ...item },
+              })),
+            );
           }
         } else {
           for (const index of indices) {
-            resolutions[index] = {
-              segment: resolutions[index]?.segment || segment,
-              status: "needs-input",
-              reason: "Couldn't estimate.",
-            };
+            expandedByIndex.set(index, [
+              {
+                segment: resolutions[index]?.segment || segment,
+                status: "needs-input",
+                reason: "Couldn't estimate.",
+              },
+            ]);
           }
         }
-        options?.onUpdate?.([...resolutions]);
+        options?.onUpdate?.(buildExpanded());
       }),
     );
   }
 
-  return resolutions;
+  return buildExpanded();
 }
 
 /**

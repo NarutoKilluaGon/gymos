@@ -50,9 +50,8 @@ export function CardioSheet({
       <CardioForm
         initialText={initialText}
         weightKg={weightKg}
-        onSave={async (entry) => {
-          if (await onSave(entry)) onClose();
-        }}
+        onSave={onSave}
+        onComplete={onClose}
         onCancel={onClose}
       />
     </Sheet>
@@ -75,17 +74,24 @@ function CardioForm({
   initialText,
   weightKg,
   onSave,
+  onComplete,
   onCancel,
 }: {
   initialText: string;
   weightKg: number;
-  onSave: (entry: Omit<CardioLog, "id" | "loggedAt">) => Promise<void>;
+  onSave: (entry: Omit<CardioLog, "id" | "loggedAt">) => Promise<boolean>;
+  onComplete: () => void;
   onCancel: () => void;
 }) {
   const [text, setText] = useState(initialText);
   const [debouncedText, setDebouncedText] = useState(initialText);
   const [kcalText, setKcalText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const savedBatchRef = useRef<{ key: string; indices: Set<number> }>({
+    key: "",
+    indices: new Set(),
+  });
 
   useEffect(() => {
     const delay = process.env.NODE_ENV === "test" ? 0 : 400;
@@ -214,6 +220,7 @@ function CardioForm({
         keyboardType="number-pad"
         placeholder={estimate ? String(estimate.kcal) : "kcal"}
       />
+      {saveError ? <Text style={s.error}>{saveError}</Text> : null}
       <View style={s.buttons}>
         <Button
           label={kcal > 0 ? `Save ${kcal} kcal` : "Save activity"}
@@ -222,6 +229,7 @@ function CardioForm({
           onPress={() => {
             if (busy) return;
             setBusy(true);
+            setSaveError(null);
             // V04 / R06: Always parse the CURRENT text synchronously into ALL
             // activity segments so rapid edits never save stale data and
             // multi-activity input ("30 min cycling + 20 min walk") saves every segment.
@@ -235,9 +243,19 @@ function CardioForm({
                   ? [fallbackSingle]
                   : [];
 
+            const batchKey = `${text.trim()}|${kcalText.trim()}`;
+            if (savedBatchRef.current.key !== batchKey) {
+              savedBatchRef.current = { key: batchKey, indices: new Set() };
+            }
+            const alreadySaved = savedBatchRef.current.indices;
+
             const saveAll = async () => {
               if (toSave.length === 0) {
-                await onSave({
+                if (alreadySaved.has(0)) {
+                  onComplete();
+                  return;
+                }
+                const ok = await onSave({
                   activity: "other",
                   name: text.trim() || "Cardio",
                   detail: "",
@@ -245,10 +263,18 @@ function CardioForm({
                   durationMin: 0,
                   kcal: hasOverride ? Math.round(override) : 0,
                 });
+                if (ok) {
+                  alreadySaved.add(0);
+                  onComplete();
+                } else {
+                  setSaveError("Couldn't save this activity. Tap Save to retry.");
+                }
                 return;
               }
               const totalBaseKcal = toSave.reduce((sum, seg) => sum + seg.kcal, 0);
+              let failedCount = 0;
               for (let i = 0; i < toSave.length; i++) {
+                if (alreadySaved.has(i)) continue;
                 const seg = toSave[i]!;
                 const segKcal = hasOverride
                   ? toSave.length === 1
@@ -257,7 +283,7 @@ function CardioForm({
                       ? Math.round((seg.kcal / totalBaseKcal) * override)
                       : Math.round(override / toSave.length)
                   : seg.kcal;
-                await onSave({
+                const ok = await onSave({
                   activity: seg.activity,
                   name: `${seg.name} · ${seg.detail}`,
                   detail: seg.detail,
@@ -267,6 +293,22 @@ function CardioForm({
                   steps: seg.steps,
                   kcal: segKcal,
                 });
+                if (ok) {
+                  alreadySaved.add(i);
+                } else {
+                  failedCount += 1;
+                }
+              }
+              if (failedCount === 0) {
+                savedBatchRef.current = { key: "", indices: new Set() };
+                onComplete();
+              } else {
+                const savedCount = alreadySaved.size;
+                setSaveError(
+                  savedCount > 0
+                    ? `Saved ${savedCount} of ${toSave.length} activities. Tap Save to retry the rest.`
+                    : "Couldn't save. Tap Save to retry.",
+                );
               }
             };
 
@@ -583,6 +625,7 @@ const s = StyleSheet.create({
   estKcal: { color: N.acc, fontSize: 22, marginTop: 4 },
   hint: { color: N.mute, fontSize: 13, marginBottom: 12, lineHeight: 18 },
   hintWarning: { color: N.acc, fontSize: 13, marginBottom: 8, fontWeight: "500" },
+  error: { color: N.acc, fontSize: 13, marginTop: 4, marginBottom: 8, fontWeight: "500" },
   chipShelf: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginVertical: 10 },
   buttons: { gap: 8, marginTop: 4 },
   microRow: { marginBottom: 16 },
