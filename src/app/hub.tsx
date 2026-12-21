@@ -1,49 +1,75 @@
-import { BarChart3, Bell, BookOpen, Dumbbell, FileDown, FolderInput, History, Info, Pill, Scale, SlidersHorizontal, Trophy, Utensils } from "lucide-react-native";
-import { useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Bell, BookOpen, FileDown, FolderInput, History, Info, Lock, Pill, Ruler, Scale, SlidersHorizontal, Trophy } from "lucide-react-native";
+import { useEffect, useState } from "react";
+import { Modal, Pressable, StyleSheet, Switch, Text, View } from "react-native";
 
 import { AboutSheet } from "@/components/hub/about-sheet";
 import { ExportSheet } from "@/components/hub/export-sheet";
 import { ImportSheet } from "@/components/hub/import-sheet";
-import { ExerciseLibrarySheet } from "@/components/hub/exercise-library-sheet";
 import { HubSectionRow } from "@/components/hub/hub-section-row";
 import { ModulesSheet } from "@/components/hub/modules-sheet";
 import { PersonalRecordsSheet } from "@/components/hub/prs-sheet";
 import { WorkoutHistorySheet } from "@/components/hub/workout-history-sheet";
 import { RemindersSheet } from "@/components/hub/reminders-sheet";
-import { HubSavedFoodsSheet } from "@/components/hub/saved-foods-sheet";
-import { SupplementsSheet } from "@/components/hub/supplements-sheet";
-import { InsightsSheet } from "@/components/insights/insights-sheet";
 import { JournalTimeline } from "@/components/journal/journal-timeline";
 import { Q } from "@/constants/quiet";
 import { useWeightUnit } from "@/hooks/use-weight-unit";
 import { applyReminders } from "@/services/notifications";
 import type { ReminderPrefs } from "@/storage/repositories/reminders";
+import { getPhotoLock, setPhotoLock } from "@/storage/repositories/photo-lock";
+import {
+  getLengthUnit as loadLengthUnit,
+  setLengthUnit as saveLengthUnit,
+  type LengthUnit,
+} from "@/storage/repositories/preferences";
 
+import { useRouter } from "expo-router";
 import { Screen } from "@/components/ds/screen";
 import { ScreenHeader } from "@/components/ds/screen-header";
 
 export default function HubScreen() {
+  const router = useRouter();
   const { unit: weightUnit, toggle: toggleWeightUnit } = useWeightUnit();
   const [modulesOpen, setModulesOpen] = useState(false);
   const [remindersOpen, setRemindersOpen] = useState(false);
-  const [savedFoodsOpen, setSavedFoodsOpen] = useState(false);
-  const [libraryOpen, setLibraryOpen] = useState(false);
-  const [supplementsOpen, setSupplementsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [journalOpen, setJournalOpen] = useState(false);
-  const [insightsOpen, setInsightsOpen] = useState(false);
   const [prsOpen, setPrsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [photoLock, setPhotoLockState] = useState(false);
+  const [lengthUnit, setLengthUnit] = useState<LengthUnit>("in");
+
+  useEffect(() => {
+    void getPhotoLock().then(setPhotoLockState);
+    void loadLengthUnit().then(setLengthUnit).catch(() => {});
+  }, []);
+
+  const toggleLengthUnit = async () => {
+    const previous = lengthUnit;
+    const next: LengthUnit = previous === "in" ? "cm" : "in";
+
+    setLengthUnit(next);
+
+    try {
+      await saveLengthUnit(next);
+    } catch {
+      setLengthUnit(previous);
+    }
+  };
+
+  const togglePhotoLock = async () => {
+    const next = !photoLock;
+    await setPhotoLock(next);
+    setPhotoLockState(next);
+  };
 
   async function handleRemindersSaved(prefs: ReminderPrefs) {
     try {
       await applyReminders(prefs);
     } catch {
       // Scheduling failure shouldn't block closing the sheet.
-      console.error("Failed to apply reminders");
+      if (__DEV__) console.error("Failed to apply reminders");
     }
   }
 
@@ -78,10 +104,40 @@ export default function HubScreen() {
           <View style={styles.divider} />
 
           <HubSectionRow
+            icon={Ruler}
+            title="Length unit"
+            subtitle="Tap to switch in / cm"
+            onPress={toggleLengthUnit}
+            trailing={
+              <View style={styles.unitBadge}>
+                <Text style={styles.unitBadgeText}>{lengthUnit}</Text>
+              </View>
+            }
+          />
+
+          <View style={styles.divider} />
+
+          <HubSectionRow
             icon={Bell}
             title="Reminders"
             subtitle="Workout, meals, water, streak nudges"
             onPress={() => setRemindersOpen(true)}
+          />
+
+          <View style={styles.divider} />
+
+          <HubSectionRow
+            icon={Lock}
+            title="Lock photos"
+            subtitle="Require biometrics for photo timeline"
+            onPress={togglePhotoLock}
+            trailing={
+              <Switch
+                value={photoLock}
+                onValueChange={togglePhotoLock}
+                trackColor={{ false: Q.color.line, true: Q.accent.brass }}
+              />
+            }
           />
 
           <Text style={styles.sectionHeader}>Activity & history</Text>
@@ -91,15 +147,6 @@ export default function HubScreen() {
             title="Journal"
             subtitle="Your timeline of activity"
             onPress={() => setJournalOpen(true)}
-          />
-
-          <View style={styles.divider} />
-
-          <HubSectionRow
-            icon={BarChart3}
-            title="Insights"
-            subtitle="Understand your consistency"
-            onPress={() => setInsightsOpen(true)}
           />
 
           <View style={styles.divider} />
@@ -120,31 +167,13 @@ export default function HubScreen() {
             onPress={() => setPrsOpen(true)}
           />
 
-          <Text style={styles.sectionHeader}>Library</Text>
-
-          <HubSectionRow
-            icon={Dumbbell}
-            title="Exercise Library"
-            subtitle="Browse by muscle group"
-            onPress={() => setLibraryOpen(true)}
-          />
-
-          <View style={styles.divider} />
-
-          <HubSectionRow
-            icon={Utensils}
-            title="Saved Foods"
-            subtitle="Foods you log often"
-            onPress={() => setSavedFoodsOpen(true)}
-          />
-
-          <View style={styles.divider} />
+          <Text style={styles.sectionHeader}>Habits</Text>
 
           <HubSectionRow
             icon={Pill}
             title="Supplements"
             subtitle="What you take daily"
-            onPress={() => setSupplementsOpen(true)}
+            onPress={() => router.push("/supplements")}
           />
 
           <Text style={styles.sectionHeader}>Data & export</Text>
@@ -209,40 +238,6 @@ export default function HubScreen() {
         </View>
       </Modal>
 
-      <HubSavedFoodsSheet
-        visible={savedFoodsOpen}
-        onClose={() => setSavedFoodsOpen(false)}
-      />
-
-      <Modal
-        visible={libraryOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setLibraryOpen(false)}
-      >
-        <View style={styles.modal}>
-          <Pressable
-            style={styles.backdrop}
-            onPress={() => setLibraryOpen(false)}
-          />
-          <ExerciseLibrarySheet onClose={() => setLibraryOpen(false)} />
-        </View>
-      </Modal>
-
-      <Modal
-        visible={supplementsOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setSupplementsOpen(false)}
-      >
-        <View style={styles.modal}>
-          <Pressable
-            style={styles.backdrop}
-            onPress={() => setSupplementsOpen(false)}
-          />
-          <SupplementsSheet onClose={() => setSupplementsOpen(false)} />
-        </View>
-      </Modal>
 
       <Modal
         visible={prsOpen}
@@ -274,50 +269,11 @@ export default function HubScreen() {
         </View>
       </Modal>
 
-      <Modal
-        visible={exportOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setExportOpen(false)}
-      >
-        <View style={styles.modal}>
-          <Pressable
-            style={styles.backdrop}
-            onPress={() => setExportOpen(false)}
-          />
-          <ExportSheet onClose={() => setExportOpen(false)} />
-        </View>
-      </Modal>
+      <ExportSheet visible={exportOpen} onClose={() => setExportOpen(false)} />
 
-      <Modal
-        visible={importOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setImportOpen(false)}
-      >
-        <View style={styles.modal}>
-          <Pressable
-            style={styles.backdrop}
-            onPress={() => setImportOpen(false)}
-          />
-          <ImportSheet onClose={() => setImportOpen(false)} />
-        </View>
-      </Modal>
+      <ImportSheet visible={importOpen} onClose={() => setImportOpen(false)} />
 
-      <Modal
-        visible={aboutOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setAboutOpen(false)}
-      >
-        <View style={styles.modal}>
-          <Pressable
-            style={styles.backdrop}
-            onPress={() => setAboutOpen(false)}
-          />
-          <AboutSheet onClose={() => setAboutOpen(false)} />
-        </View>
-      </Modal>
+      <AboutSheet visible={aboutOpen} onClose={() => setAboutOpen(false)} />
 
       <Modal
         visible={journalOpen}
@@ -334,20 +290,6 @@ export default function HubScreen() {
         </View>
       </Modal>
 
-      <Modal
-        visible={insightsOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setInsightsOpen(false)}
-      >
-        <View style={styles.modal}>
-          <Pressable
-            style={styles.backdrop}
-            onPress={() => setInsightsOpen(false)}
-          />
-          <InsightsSheet onClose={() => setInsightsOpen(false)} />
-        </View>
-      </Modal>
     </>
   );
 }

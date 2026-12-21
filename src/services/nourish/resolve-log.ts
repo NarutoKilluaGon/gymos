@@ -17,6 +17,10 @@ import {
   reconcileEnergy,
 } from "@/services/nourish/local-food";
 import {
+  resolvePortionScale,
+  scaleAllNutrients,
+} from "@/services/nourish/portion-math";
+import {
   findFoodDefinition,
   calculateFoodMacros,
 } from "@/data/foods";
@@ -38,6 +42,7 @@ import type { DraftItem, DraftSource } from "@/types/nourish";
  *  portion; the user's own saved numbers are what they confirmed before;
  *  AI and typical-value guesses are estimates. */
 const CONFIDENCE: Record<DraftSource, number> = {
+  recent: 0, // Reused entries supply their original confidence directly.
   saved: 0.9,
   catalog: 0.85,
   ai: 0.6,
@@ -69,11 +74,20 @@ export type ResolveOutcome =
 
 export type SegmentStatus = "matched" | "estimated" | "needs-input";
 
+export type ConversionPromptInfo = {
+  savedFoodId: string;
+  savedFoodName: string;
+  basisKind: "per_100g" | "per_100ml";
+  eatenAmount: number;
+  eatenUnit: string;
+};
+
 export type SegmentResolution = {
   segment: string;
   status: SegmentStatus;
   item?: DraftItem;
   reason?: string;
+  needsConversion?: ConversionPromptInfo;
 };
 
 function formatAmount(amount: number): string {
@@ -124,9 +138,25 @@ export function savedFoodToDraft(saved: SavedFood): DraftItem {
     carbs: number(saved.carbs),
     fat: number(saved.fat),
     ...pickMicronutrients(saved),
-    confidence: CONFIDENCE.saved,
+    confidence:
+      typeof saved.confidence === "number" && Number.isFinite(saved.confidence)
+        ? saved.confidence
+        : CONFIDENCE.saved,
     multiplier: 1,
     source: "saved",
+    ...(saved.provenance ? { provenance: saved.provenance } : {}),
+    ...(saved.basis ? { basis: saved.basis } : {}),
+    ...(saved.recipe
+      ? { recipeId: saved.recipeGroupId ?? saved.id }
+      : saved.recipeGroupId
+        ? { recipeId: saved.recipeGroupId }
+        : {}),
+    ...(typeof saved.recipeVersion === "number"
+      ? { recipeVersion: saved.recipeVersion }
+      : {}),
+    ...(saved.nutrientCoverage
+      ? { nutrientCoverage: saved.nutrientCoverage }
+      : {}),
   };
 }
 
@@ -144,6 +174,11 @@ function finalize(items: DraftItem[], eatingOut: boolean): DraftItem[] {
 /** AI Estimate Cache keyed by normalized description segment. Stored in memory and AsyncStorage. */
 const AI_ESTIMATE_CACHE_KEY = "@gymos/ai-estimate-cache";
 let memoryAiCache: Map<string, DraftItem> | null = null;
+
+/** Reset in-memory AI estimate cache (used by privacy clear & tests). */
+export function clearAiCacheMemory(): void {
+  memoryAiCache = null;
+}
 
 async function getAiCache(): Promise<Map<string, DraftItem>> {
   if (memoryAiCache) return memoryAiCache;
@@ -211,15 +246,15 @@ export function lenientDraftFromEstimate(food: EstimatedFood): DraftItem {
  * or 25,000ms (25s) for warm requests (matching proxy's 22s total budget).
  * The proxy handles internal upstream retry; client avoids duplicate requests.
  */
-async function fetchWithRetry(
+async function fetchAllWithRetry(
   segment: string,
   provider: DescriptionAiProvider,
   fresh?: boolean,
-): Promise<EstimatedFood | null> {
+): Promise<EstimatedFood[]> {
   const timeoutMs = isProxyCold() ? 45_000 : 25_000;
-  return new Promise<EstimatedFood | null>(async (resolve) => {
+  return new Promise<EstimatedFood[]>(async (resolve) => {
     const timer = setTimeout(() => {
-      resolve(null);
+      resolve([]);
     }, timeoutMs);
 
     try {
@@ -228,17 +263,73 @@ async function fetchWithRetry(
         fresh ? { fresh: true } : undefined,
       );
       clearTimeout(timer);
-      if (est.foods.length > 0 && !est.foods[0]!.unresolved) {
+      const validFoods = est.foods.filter((f) => Boolean(f) && !f.unresolved);
+      if (validFoods.length > 0) {
         markProxyActive();
-        resolve(est.foods[0]!);
+        resolve(validFoods);
       } else {
-        resolve(null);
+        resolve([]);
       }
     } catch {
       clearTimeout(timer);
-      resolve(null);
+      resolve([]);
     }
   });
+}
+
+async function fetchWithRetry(
+  segment: string,
+  provider: DescriptionAiProvider,
+  fresh?: boolean,
+): Promise<EstimatedFood | null> {
+  const all = await fetchAllWithRetry(segment, provider, fresh);
+  return all[0] ?? null;
+}
+
+/**
+ * R17: Resolve a segment preserving ALL valid food items returned by the AI
+ * provider (never silently dropping item #2+ from a multi-food response).
+ */
+export async function resolveSegmentItems(
+  segment: string,
+  provider: DescriptionAiProvider,
+  fresh?: boolean,
+): Promise<DraftItem[]> {
+  const foods = await fetchAllWithRetry(segment, provider, fresh);
+  if (foods.length === 0) return [];
+
+  const items: DraftItem[] = [];
+  for (const est of foods) {
+    const entry = matchFoodEntry(est.name, 3);
+    let item: DraftItem;
+    if (entry && isSameUnit(est.unit, entry.unit)) {
+      const scaled = scalePortionMacros(entry, est.estimatedAmount);
+      item = {
+        name: entry.name,
+        qty: `${formatAmount(est.estimatedAmount)} ${entry.unit}`.trim(),
+        calories: scaled.calories,
+        protein: scaled.protein,
+        carbs: scaled.carbs,
+        fat: scaled.fat,
+        confidence: 0.85,
+        multiplier: 1,
+        source: "catalog",
+        entryId: entry.id,
+        provenance: { category: "food_database", sourceId: entry.id },
+      };
+    } else {
+      item = lenientDraftFromEstimate(est);
+      item.provenance = {
+        category: "ai_estimate",
+        portionQuality: "user_estimate",
+      };
+    }
+    if (isPlausibleItem(item)) {
+      items.push(item);
+    }
+  }
+
+  return items;
 }
 
 /**
@@ -263,36 +354,124 @@ export async function resolveStage1(
   for (let i = 0; i < segments.length; i++) {
     const segment = segments[i]!;
     const parsed = parseLeadingQuantity(segment);
-    const candidateName = parsed.name || segment;
+    const baseName = parsed.name || segment;
+    // R03: preserve extracted raw/cooked state in catalog/saved lookups so
+    // "200 g rice (raw)" resolves as raw rice instead of cooked rice.
+    const candidateName =
+      parsed.state && !new RegExp(`\\b${parsed.state}\\b`, "i").test(baseName)
+        ? `${baseName} ${parsed.state}`
+        : baseName;
 
-    // 1. Exact saved food
+    // V02 / R03: Honor invalid (-2 eggs, 0 rotis) and ambiguous (few almonds) flags.
+    // Never fall through to default amount = 1 AND NEVER send to AI (`unknownSegments`).
+    if (parsed.invalidQuantity) {
+      resolutions.push({
+        segment,
+        status: "needs-input",
+        reason: `Invalid quantity in "${segment}". Enter a positive amount.`,
+      });
+      continue;
+    }
+
+    if (parsed.ambiguousQuantity) {
+      resolutions.push({
+        segment,
+        status: "needs-input",
+        reason: `Specify how much "${baseName}" you had.`,
+      });
+      continue;
+    }
+
+    const applyUserOverrides = (item: DraftItem): DraftItem => {
+      let next = item;
+      if (parsed.explicitKcal !== undefined) {
+        next = {
+          ...next,
+          calories: parsed.explicitKcal,
+          assumption: `Using your stated ${parsed.explicitKcal} kcal.`,
+        };
+      }
+      if (parsed.isRange && parsed.rangeMin !== undefined && parsed.rangeMax !== undefined) {
+        next = {
+          ...next,
+          assumption: `Range ${parsed.rangeMin}–${parsed.rangeMax} (midpoint used — please confirm).`,
+        };
+      }
+      return next;
+    };
+
+    // 1. Exact saved food — use the single shared portion conversion engine
+    //    so all known macros and micronutrients scale together and unknown
+    //    household weights are never mistaken for serving counts.
     const savedFood = matchSavedFood(candidateName, [...saved]);
     if (savedFood) {
       const draft = savedFoodToDraft(savedFood);
-      if (parsed.amount !== undefined && parsed.amount > 0 && parsed.amount !== 1) {
-        draft.calories = Math.round(draft.calories * parsed.amount);
-        draft.protein = Math.round(draft.protein * parsed.amount * 10) / 10;
-        draft.carbs = Math.round(draft.carbs * parsed.amount * 10) / 10;
-        draft.fat = Math.round(draft.fat * parsed.amount * 10) / 10;
-        draft.qty = parsed.unit
-          ? `${formatAmount(parsed.amount)} ${parsed.unit}`
-          : `${formatAmount(parsed.amount)} ${parsed.amount === 1 ? "piece" : "pieces"}`;
+      if (parsed.amount !== undefined && parsed.amount > 0) {
+        const scale = resolvePortionScale({
+          basis: savedFood.basis,
+          savedQty: savedFood.qty,
+          eatenAmount: parsed.amount,
+          eatenUnit: parsed.unit,
+        });
+        if (!scale.ok) {
+          // V02: Missing personal serving conversion MUST ask the user —
+          // never let AI bypass the conversion guard.
+          const needsConversion: ConversionPromptInfo | undefined =
+            scale.reason === "needs_conversion" &&
+            (savedFood.basis?.kind === "per_100g" ||
+            savedFood.basis?.kind === "per_100ml")
+              ? {
+                  savedFoodId: savedFood.id,
+                  savedFoodName: savedFood.name,
+                  basisKind: savedFood.basis.kind,
+                  eatenAmount: parsed.amount,
+                  eatenUnit: parsed.unit ?? "serving",
+                }
+              : undefined;
+          resolutions.push({
+            segment,
+            status: "needs-input",
+            reason: scale.message,
+            ...(needsConversion ? { needsConversion } : {}),
+          });
+          continue;
+        }
+        if (scale.factor !== 1) {
+          const scaled = scaleAllNutrients(draft, scale.factor);
+          Object.assign(draft, scaled);
+        }
+        draft.qty = scale.displayQty;
       }
       resolutions.push({
         segment,
         status: "matched",
-        item: draft,
+        item: applyUserOverrides(draft),
       });
       continue;
     }
 
     // 2. Exact catalog match from food-db (minScore 3) or data/foods
-    const local = resolveSegmentLocally(segment, [...saved]);
+    // Pass state-qualified segment when raw/cooked was extracted from parentheses
+    // (try "raw rice" prefix form as well as "rice raw" suffix form).
+    const statePrefixName =
+      parsed.state && !new RegExp(`\\b${parsed.state}\\b`, "i").test(baseName)
+        ? `${parsed.state} ${baseName}`
+        : candidateName;
+    const lookupSegment = parsed.state
+      ? [
+          parsed.amount !== undefined ? String(parsed.amount) : "",
+          parsed.unit ?? "",
+          statePrefixName,
+        ]
+          .filter(Boolean)
+          .join(" ")
+      : segment;
+    const local = resolveSegmentLocally(lookupSegment, [...saved]);
     if (!local.unresolved) {
       resolutions.push({
         segment,
         status: "matched",
-        item: fromEstimated(local),
+        item: applyUserOverrides(fromEstimated(local)),
       });
       continue;
     }
@@ -316,7 +495,7 @@ export async function resolveStage1(
       resolutions.push({
         segment,
         status: "matched",
-        item: {
+        item: applyUserOverrides({
           name: def.name,
           qty: formattedQty,
           calories: macros.calories,
@@ -326,27 +505,49 @@ export async function resolveStage1(
           confidence: 0.85,
           multiplier: 1,
           source: "catalog",
-        },
+        }),
       });
       continue;
     }
 
-    // 3. AI Estimate Cache
+    // 3. AI Estimate Cache — R02: scale cached base to the requested quantity!
+    // Never return a cached 1-bowl total when the user asked for 2 bowls.
     const norm = segment.toLowerCase().trim();
     const normName = normalizeFoodName(candidateName);
     const normUnit = extractFoodUnit(parsed.unit || segment);
     const batchKey = `${normName}|${normUnit}`;
-    const cached =
-      cache.get(norm) ??
-      (batchKey ? cache.get(batchKey) : undefined) ??
-      (parsed.name ? cache.get(parsed.name.toLowerCase().trim()) : undefined);
-    if (cached) {
+    const exactCached = cache.get(norm);
+    if (exactCached) {
       resolutions.push({
         segment,
         status: "estimated",
-        item: { ...cached },
+        item: applyUserOverrides({ ...exactCached }),
       });
       continue;
+    }
+    const baseCached =
+      (batchKey ? cache.get(batchKey) : undefined) ??
+      (parsed.name ? cache.get(parsed.name.toLowerCase().trim()) : undefined);
+    if (baseCached && parsed.amount !== undefined && parsed.amount > 0) {
+      const scale = resolvePortionScale({
+        basis: baseCached.basis,
+        savedQty: baseCached.qty,
+        eatenAmount: parsed.amount,
+        eatenUnit: parsed.unit,
+      });
+      if (scale.ok) {
+        const scaled = scaleAllNutrients(baseCached, scale.factor);
+        resolutions.push({
+          segment,
+          status: "estimated",
+          item: applyUserOverrides({
+            ...scaled,
+            qty: scale.displayQty,
+            multiplier: 1,
+          }),
+        });
+        continue;
+      }
     }
 
     // 4. Unknown segment: placeholder for Stage 2 AI or manual entry
@@ -481,35 +682,56 @@ export async function resolveSegments(
   }
 
   const uniqueQueue = Array.from(uniqueSegmentsMap.values());
+  const expandedByIndex = new Map<number, SegmentResolution[]>();
+  const buildExpanded = (): SegmentResolution[] => {
+    const out: SegmentResolution[] = [];
+    for (let idx = 0; idx < resolutions.length; idx++) {
+      const replacement = expandedByIndex.get(idx);
+      if (replacement) {
+        out.push(...replacement);
+      } else {
+        out.push(resolutions[idx]!);
+      }
+    }
+    return out;
+  };
 
   for (let i = 0; i < uniqueQueue.length; i += CONCURRENCY) {
     const chunk = uniqueQueue.slice(i, i + CONCURRENCY);
     await Promise.all(
       chunk.map(async ({ segment, indices }) => {
-        const item = await resolveSingleSegment(segment, provider, options?.fresh);
-        if (item) {
+        // Use the shared multi-item resolver so Kitchen recipe/meal builders
+        // and service callers preserve every food returned by AI in order.
+        const items = await resolveSegmentItems(segment, provider, options?.fresh);
+        if (items.length > 0) {
           for (const index of indices) {
-            resolutions[index] = {
-              segment: resolutions[index]?.segment || segment,
-              status: "estimated",
-              item: { ...item },
-            };
+            const origSegment = resolutions[index]?.segment || segment;
+            expandedByIndex.set(
+              index,
+              items.map((item) => ({
+                segment: origSegment,
+                status: "estimated" as const,
+                item: { ...item },
+              })),
+            );
           }
         } else {
           for (const index of indices) {
-            resolutions[index] = {
-              segment: resolutions[index]?.segment || segment,
-              status: "needs-input",
-              reason: "Couldn't estimate.",
-            };
+            expandedByIndex.set(index, [
+              {
+                segment: resolutions[index]?.segment || segment,
+                status: "needs-input",
+                reason: "Couldn't estimate.",
+              },
+            ]);
           }
         }
-        options?.onUpdate?.([...resolutions]);
+        options?.onUpdate?.(buildExpanded());
       }),
     );
   }
 
-  return resolutions;
+  return buildExpanded();
 }
 
 /**

@@ -150,7 +150,7 @@ export function NourishApp({ requestedView }: { requestedView?: NourishViewId })
 
           {view === "today" ? <TodayView nourish={nourish} /> : null}
           {view === "insights" ? (
-            <InsightsView nourish={nourish} onChangeSettings={requestChange} />
+            <InsightsView nourish={nourish} />
           ) : null}
           {view === "kitchen" ? <KitchenView nourish={nourish} /> : null}
           {view === "me" ? (

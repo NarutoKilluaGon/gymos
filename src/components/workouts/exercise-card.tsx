@@ -5,6 +5,7 @@ import { Font } from "@/constants/design";
 import { F } from "@/constants/forge-theme";
 import { tap } from "@/components/workouts/forge-ui";
 import { SetRow } from "@/components/workouts/set-row";
+import { resolveLoadConvention, resolveMeasurementKind } from "@/services/data-contract";
 import { parseRepTarget } from "@/services/forge/build";
 import type { WorkoutExercise, WorkoutSet } from "@/types/gymos";
 import { displayName, formatSetGroup } from "@/utils/format";
@@ -31,6 +32,13 @@ type ExerciseCardProps = {
   onWeightCommit: (setIndex: number, setId: string, weight: number) => void;
   onRepsCommit: (setIndex: number, setId: string, reps: number) => void;
   onToggleDone: (setIndex: number) => void;
+  progressionSuggestion?: {
+    suggestedWeight: number;
+    unit: string;
+    text: string;
+    explanation?: string;
+  } | null;
+  onApplyProgression?: (weight: number) => void;
 };
 
 export function ExerciseCard({
@@ -50,6 +58,8 @@ export function ExerciseCard({
   onWeightCommit,
   onRepsCommit,
   onToggleDone,
+  progressionSuggestion,
+  onApplyProgression,
 }: ExerciseCardProps) {
   // Format the "Last" line with shared set group notation:
   // e.g., "Last · 3 × 20 @ 35 kg" or "Last · 35 kg × 20, 30 kg × 12"
@@ -59,14 +69,34 @@ export function ExerciseCard({
 
   let workSetCounter = 0;
 
-  const isAssisted = exercise.loadType === "assisted";
+  const measurementKind = resolveMeasurementKind(exercise);
+  const loadConvention = resolveLoadConvention({
+    loadConvention: exercise.loadConvention,
+    loadType: exercise.loadType,
+    measurementKind,
+  });
+  const isAssisted =
+    measurementKind === "assisted_reps" || exercise.loadType === "assisted";
   const isBodyweight =
     Boolean(exercise.bodyweight) ||
+    measurementKind === "bodyweight_reps" ||
     exercise.loadType === "bodyweight" ||
     isAssisted;
-  const isTimed = exercise.loadType === "timed";
+  const isTimed = measurementKind === "timed" || exercise.loadType === "timed";
+  const isDistance = measurementKind === "distance";
   const repTargetParsed = parseRepTarget(exercise.repTarget);
   const isPlanAmrap = repTargetParsed.kind === "amrap";
+
+  const weightHeader = isAssisted
+    ? "ASSIST"
+    : isBodyweight
+      ? `+${unit.toUpperCase()}`
+      : loadConvention === "per_limb"
+        ? `${unit.toUpperCase()} EACH`
+        : loadConvention === "stack"
+          ? `STACK ${unit.toUpperCase()}`
+          : unit.toUpperCase();
+  const repsHeader = isTimed ? "SEC" : isDistance ? "M" : "REPS";
 
   return (
     <View
@@ -128,19 +158,32 @@ export function ExerciseCard({
         <Text style={styles.tipText}>{`Tip · ${exercise.tip}`}</Text>
       ) : null}
 
+      {progressionSuggestion ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={progressionSuggestion.text}
+          accessibilityHint={progressionSuggestion.explanation ?? "Tap to apply to unfinished sets"}
+          onPress={() => onApplyProgression?.(progressionSuggestion.suggestedWeight)}
+          hitSlop={6}
+        >
+          <Text style={styles.progressionSuggestionText}>
+            {progressionSuggestion.text}
+          </Text>
+          {progressionSuggestion.explanation ? (
+            <Text style={styles.progressionExplanationText}>
+              {progressionSuggestion.explanation}
+            </Text>
+          ) : null}
+        </Pressable>
+      ) : null}
+
       <View style={styles.divider} />
 
       {/* Table Column Headers (rendered once) */}
       <View style={styles.tableHeader}>
         <Text style={[styles.th, styles.thSet]}>SET</Text>
-        <Text style={[styles.th, styles.thInput]}>
-          {isAssisted
-            ? "ASSIST"
-            : isBodyweight
-              ? `+${unit.toUpperCase()}`
-              : unit.toUpperCase()}
-        </Text>
-        <Text style={[styles.th, styles.thInput]}>{isTimed ? "SEC" : "REPS"}</Text>
+        <Text style={[styles.th, styles.thInput]}>{weightHeader}</Text>
+        <Text style={[styles.th, styles.thInput]}>{repsHeader}</Text>
         <Text style={[styles.th, styles.thPrev]}>PREV</Text>
         <Text style={[styles.th, styles.thCheck]}>✓</Text>
       </View>
@@ -402,5 +445,17 @@ const styles = StyleSheet.create({
     marginTop: 4,
     marginBottom: 6,
     paddingLeft: 4,
+  },
+  progressionSuggestionText: {
+    fontFamily: Font.sans,
+    fontSize: 12,
+    color: F.mute,
+    marginTop: 4,
+  },
+  progressionExplanationText: {
+    fontFamily: Font.sans,
+    fontSize: 11,
+    color: F.dim,
+    marginTop: 2,
   },
 });

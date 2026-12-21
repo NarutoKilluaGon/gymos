@@ -8,6 +8,7 @@
 
 import { Platform } from "react-native";
 import Constants, { ExecutionEnvironment } from "expo-constants";
+import { Q } from "@/constants/quiet";
 
 import type {
   ReminderConfig,
@@ -15,13 +16,23 @@ import type {
   WaterReminderConfig,
 } from "@/storage/repositories/reminders";
 
-export type ReminderKind = "workout" | "meals" | "water" | "streak";
+export type ReminderKind =
+  | "workout"
+  | "meals"
+  | "water"
+  | "streak"
+  | "weeklyReview"
+  | "sleep"
+  | "supplements";
 
 export const REMINDER_KINDS: ReminderKind[] = [
   "workout",
   "meals",
   "water",
   "streak",
+  "weeklyReview",
+  "sleep",
+  "supplements",
 ];
 
 const CHANNEL_ID = "default";
@@ -45,6 +56,18 @@ const CONTENT: Record<ReminderKind, { title: string; body: string }> = {
   streak: {
     title: "Keep the streak alive",
     body: "Log something today to stay consistent.",
+  },
+  weeklyReview: {
+    title: "Your week in review",
+    body: "Take a quiet look back at your progress this week.",
+  },
+  sleep: {
+    title: "Wind down",
+    body: "A bedtime nudge so tomorrow starts rested.",
+  },
+  supplements: {
+    title: "Your supplements",
+    body: "Take your stack and log it while you remember.",
   },
 };
 
@@ -98,7 +121,7 @@ export async function setupNotifications(): Promise<void> {
       name: "Reminders",
       importance: Notifications.AndroidImportance.HIGH,
       vibrationPattern: [0, 250, 250, 250],
-      lightColor: "#8B9EFF",
+      lightColor: Q.accent.brass,
     });
   }
 }
@@ -141,7 +164,7 @@ function dailyTrigger(
 }
 
 async function scheduleDaily(
-  kind: "workout" | "meals" | "streak",
+  kind: "workout" | "meals" | "streak" | "sleep" | "supplements",
   config: ReminderConfig,
 ): Promise<void> {
   if (!config.enabled || !Notifications) return;
@@ -183,6 +206,24 @@ export async function cancelReminder(kind: ReminderKind): Promise<void> {
   }
 }
 
+async function scheduleWeeklyReview(
+  config: ReminderConfig | undefined,
+): Promise<void> {
+  if (!config || !config.enabled || !Notifications) return;
+
+  await Notifications.scheduleNotificationAsync({
+    identifier: NOTIFICATION_ID("weeklyReview"),
+    content: CONTENT.weeklyReview,
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
+      weekday: 1, // Sunday
+      hour: config.time.hour,
+      minute: config.time.minute,
+      channelId: CHANNEL_ID,
+    },
+  });
+}
+
 /**
  * Apply the full set of reminder prefs: cancels every reminder then
  * re-schedules the enabled ones. Idempotent, safe to call at startup.
@@ -201,6 +242,11 @@ export async function applyReminders(
     scheduleDaily("meals", prefs.meals),
     scheduleDaily("streak", prefs.streak),
     scheduleWater(prefs.water),
+    scheduleWeeklyReview(prefs.weeklyReview),
+    prefs.sleep ? scheduleDaily("sleep", prefs.sleep) : Promise.resolve(),
+    prefs.supplements
+      ? scheduleDaily("supplements", prefs.supplements)
+      : Promise.resolve(),
   ]);
 }
 
@@ -212,3 +258,48 @@ export async function cancelAllReminders(): Promise<void> {
     await cancelReminder(kind);
   }
 }
+
+export const REST_NOTIFICATION_ID = "gymos-rest-timer";
+
+/** Schedule a local notification when rest timer ends */
+export async function scheduleRestTimerNotification(
+  seconds: number,
+  sound = false,
+): Promise<void> {
+  if (seconds <= 0) return;
+  if (!(await loadModule()) || !Notifications) return;
+
+  try {
+    await Notifications.cancelScheduledNotificationAsync(REST_NOTIFICATION_ID);
+    await Notifications.scheduleNotificationAsync({
+      identifier: REST_NOTIFICATION_ID,
+      content: {
+        title: "Rest complete",
+        body: "Ready for your next set.",
+        sound: sound ? "default" : false,
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+        seconds: Math.max(1, Math.round(seconds)),
+        repeats: false,
+        channelId: CHANNEL_ID,
+      },
+    });
+  } catch {
+    // Non-fatal
+  }
+}
+
+/** Cancel any active rest timer notification */
+export async function cancelRestTimerNotification(): Promise<void> {
+  if (!Notifications) {
+    if (!(await loadModule()) || !Notifications) return;
+  }
+
+  try {
+    await Notifications.cancelScheduledNotificationAsync(REST_NOTIFICATION_ID);
+  } catch {
+    // Non-fatal
+  }
+}
+

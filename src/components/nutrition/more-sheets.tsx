@@ -19,8 +19,10 @@ import {
   tap,
 } from "@/components/nutrition/nourish-ui";
 import { N, NRadius } from "@/constants/nourish-theme";
+import { Q, alpha } from "@/constants/quiet";
 import { CARDIO_ACTIVITIES } from "@/data/cardio";
 import { estimateCardio } from "@/services/nourish/cardio";
+import { estimateCardioSegments } from "@/services/nourish/intent-classifier";
 import { MICRO_SPECS, type DayTotals } from "@/services/nourish/nutrition";
 import type { Suggestion } from "@/services/nourish/suggestions";
 import type { WeeklyRead } from "@/services/nourish/weekly-read";
@@ -48,9 +50,8 @@ export function CardioSheet({
       <CardioForm
         initialText={initialText}
         weightKg={weightKg}
-        onSave={async (entry) => {
-          if (await onSave(entry)) onClose();
-        }}
+        onSave={onSave}
+        onComplete={onClose}
         onCancel={onClose}
       />
     </Sheet>
@@ -73,17 +74,25 @@ function CardioForm({
   initialText,
   weightKg,
   onSave,
+  onComplete,
   onCancel,
 }: {
   initialText: string;
   weightKg: number;
-  onSave: (entry: Omit<CardioLog, "id" | "loggedAt">) => Promise<void>;
+  onSave: (entry: Omit<CardioLog, "id" | "loggedAt">) => Promise<boolean>;
+  onComplete: () => void;
   onCancel: () => void;
 }) {
   const [text, setText] = useState(initialText);
   const [debouncedText, setDebouncedText] = useState(initialText);
   const [kcalText, setKcalText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  // Successful rows survive text edits, reordering and calorie-override changes.
+  // Occurrence suffixes keep two intentionally identical activities distinct.
+  const savedRows = useRef(new Map<string, number>());
+  const savingRef = useRef(false);
+  const completedRef = useRef(false);
 
   useEffect(() => {
     const delay = process.env.NODE_ENV === "test" ? 0 : 400;
@@ -93,15 +102,17 @@ function CardioForm({
     return () => clearTimeout(timer);
   }, [text]);
 
-  const estimate = useMemo(
-    () => estimateCardio(debouncedText, weightKg),
+  const liveSegments = useMemo(
+    () => estimateCardioSegments(debouncedText, weightKg),
     [debouncedText, weightKg],
   );
+  const estimate = liveSegments[0] ?? null;
+  const totalEstimatedKcal = liveSegments.reduce((sum, seg) => sum + seg.kcal, 0);
 
   const override = Number(kcalText);
   const hasOverride =
     kcalText.trim() !== "" && Number.isFinite(override) && override > 0;
-  const kcal = hasOverride ? Math.round(override) : (estimate?.kcal ?? 0);
+  const kcal = hasOverride ? Math.round(override) : totalEstimatedKcal;
 
   const handleChipPress = (label: string) => {
     tap();
@@ -110,17 +121,36 @@ function CardioForm({
       setText(`${label} `);
       return;
     }
-    // If text already has time/distance, prepend or replace activity
-    const hasActivity = CARDIO_ACTIVITIES.some((a) =>
-      a.aliases.some((al) => new RegExp(`\\b${al}\\b`, "i").test(clean)),
-    );
-    if (!hasActivity) {
-      setText(`${label} ${clean}`);
-    } else {
-      // Replace existing activity
-      setText(`${label} ${clean}`);
+    // R06: Actually replace an existing activity alias instead of prepending.
+    let replaced = clean;
+    let found = false;
+    for (const act of CARDIO_ACTIVITIES) {
+      for (const alias of act.aliases) {
+        const re = new RegExp(`\\b${alias.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&")}\\b`, "i");
+        if (re.test(replaced)) {
+          replaced = replaced.replace(re, label).replace(/\s+/g, " ").trim();
+          found = true;
+          break;
+        }
+      }
+      if (found) break;
     }
+    setText(found ? replaced : `${label} ${clean}`);
   };
+
+  // Live synchronous estimate for Save eligibility so rapid edits inside the
+  // 400 ms debounce window never save stale duration/activity/kcal.
+  const canSaveLive = useMemo(() => {
+    if (hasOverride) return true;
+    const segments = estimateCardioSegments(text, weightKg);
+    return segments.some(
+      (live) =>
+        live.minutes > 0 ||
+        (live.distanceKm !== undefined && live.distanceKm > 0) ||
+        (live.steps !== undefined && live.steps > 0) ||
+        live.kcal > 0,
+    );
+  }, [hasOverride, text, weightKg]);
 
   return (
     <View>
@@ -128,6 +158,7 @@ function CardioForm({
         label="What did you do?"
         value={text}
         onChangeText={setText}
+        editable={!busy}
         placeholder="30 min walk, 5 km run, 10 min elliptical"
         autoFocus
       />
@@ -144,7 +175,19 @@ function CardioForm({
         ))}
       </View>
 
-      {estimate && !estimate.needsActivity ? (
+      {liveSegments.length > 1 ? (
+        <View style={s.estimate}>
+          {liveSegments.map((seg, idx) => (
+            <Text key={`${seg.activity}-${idx}`} style={s.estName}>
+              {seg.name} · {seg.detail} (~{seg.kcal} kcal)
+            </Text>
+          ))}
+          <Text style={s.estKcal}>~{totalEstimatedKcal} kcal total</Text>
+          <Text style={s.hint}>
+            Based on {Math.round(weightKg)} kg body weight. Both activities will be saved.
+          </Text>
+        </View>
+      ) : estimate && !estimate.needsActivity ? (
         <View style={s.estimate}>
           <Text style={s.estName}>
             {estimate.name} · {estimate.detail}
@@ -176,30 +219,103 @@ function CardioForm({
         label="Calories burned (optional override)"
         value={kcalText}
         onChangeText={setKcalText}
+        editable={!busy}
         keyboardType="number-pad"
         placeholder={estimate ? String(estimate.kcal) : "kcal"}
       />
+      {saveError ? <Text style={s.error}>{saveError}</Text> : null}
       <View style={s.buttons}>
         <Button
-          label={kcal > 0 ? `Save ${kcal} kcal` : "Save"}
+          label={kcal > 0 ? `Save ${kcal} kcal` : "Save activity"}
           busy={busy}
-          disabled={kcal <= 0}
+          disabled={!canSaveLive}
           onPress={() => {
+            if (savingRef.current || completedRef.current) return;
+            savingRef.current = true;
             setBusy(true);
-            const savedName = estimate
-              ? `${estimate.name} · ${estimate.detail}`
-              : (text.trim() || "Cardio");
+            setSaveError(null);
+            // V04 / R06: Always parse the CURRENT text synchronously into ALL
+            // activity segments so rapid edits never save stale data and
+            // multi-activity input ("30 min cycling + 20 min walk") saves every segment.
+            const latestSegments = estimateCardioSegments(text, weightKg);
+            const fallbackSingle =
+              latestSegments.length === 0 ? estimateCardio(text, weightKg) : null;
+            const toSave =
+              latestSegments.length > 0
+                ? latestSegments
+                : fallbackSingle
+                  ? [fallbackSingle]
+                  : [];
 
-            void onSave({
-              activity: estimate?.activity ?? "other",
-              name: savedName,
-              detail: estimate?.detail ?? "",
-              minutes: estimate?.minutes ?? 0,
-              durationMin: estimate?.minutes ?? 0,
-              distanceKm: estimate?.distanceKm,
-              steps: estimate?.steps,
-              kcal,
-            }).finally(() => setBusy(false));
+            const entries: Omit<CardioLog, "id" | "loggedAt">[] = toSave.length
+              ? toSave.map((seg) => ({
+                  activity: seg.activity,
+                  name: `${seg.name} · ${seg.detail}`,
+                  detail: seg.detail,
+                  minutes: seg.minutes,
+                  durationMin: seg.minutes,
+                  distanceKm: seg.distanceKm,
+                  steps: seg.steps,
+                  kcal: seg.kcal,
+                }))
+              : [{ activity: "other", name: text.trim() || "Cardio", detail: "", minutes: 0, durationMin: 0, kcal: 0 }];
+            const occurrences = new Map<string, number>();
+            const rows = entries.map((entry) => {
+              const fingerprint = JSON.stringify({ ...entry, kcal: undefined });
+              const occurrence = occurrences.get(fingerprint) ?? 0;
+              occurrences.set(fingerprint, occurrence + 1);
+              return { key: `${fingerprint}:${occurrence}`, fingerprint, entry };
+            });
+            const pending = rows.filter((row) => !savedRows.current.has(row.key));
+            const savedKcal = rows.reduce((sum, row) => sum + (savedRows.current.get(row.key) ?? 0), 0);
+            const remainingKcal = Math.round(override) - savedKcal;
+
+            const saveAll = async () => {
+              if (hasOverride && pending.length > 0 && remainingKcal < 0) {
+                setSaveError(`Already saved ${savedKcal} kcal. Enter a total of at least that much, or edit the saved activities in history.`);
+                return;
+              }
+              const totalBaseKcal = pending.reduce((sum, row) => sum + row.entry.kcal, 0);
+              let cumulativeWeight = 0;
+              let allocatedKcal = 0;
+              let failedCount = 0;
+              for (const row of pending) {
+                let entry = row.entry;
+                if (hasOverride) {
+                  cumulativeWeight += totalBaseKcal > 0 ? entry.kcal : 1;
+                  const allocatedTotal = Math.round(remainingKcal * cumulativeWeight / (totalBaseKcal || pending.length));
+                  entry = { ...entry, kcal: allocatedTotal - allocatedKcal };
+                  allocatedKcal = allocatedTotal;
+                }
+                let ok = false;
+                try {
+                  ok = await onSave(entry);
+                } catch {
+                  // A rejected save must leave the draft recoverable too.
+                }
+                if (ok) {
+                  // Identical rows are interchangeable: retain a count of successes,
+                  // even when an earlier occurrence failed and is later removed.
+                  let occurrence = 0;
+                  while (savedRows.current.has(`${row.fingerprint}:${occurrence}`)) occurrence += 1;
+                  savedRows.current.set(`${row.fingerprint}:${occurrence}`, entry.kcal);
+                } else failedCount += 1;
+              }
+              if (failedCount === 0) {
+                completedRef.current = true;
+                onComplete();
+              } else {
+                const savedCount = rows.length - failedCount;
+                setSaveError(savedCount > 0
+                  ? `Saved ${savedCount} of ${rows.length} activities. Edit or retry the rest. Saved activities won't be added again; edit them in history.`
+                  : "Couldn't save. Edit or tap Save to retry.");
+              }
+            };
+
+            void saveAll().finally(() => {
+              savingRef.current = false;
+              setBusy(false);
+            });
           }}
         />
         <Button label="Cancel" kind="ghost" onPress={onCancel} />
@@ -512,6 +628,7 @@ const s = StyleSheet.create({
   estKcal: { color: N.acc, fontSize: 22, marginTop: 4 },
   hint: { color: N.mute, fontSize: 13, marginBottom: 12, lineHeight: 18 },
   hintWarning: { color: N.acc, fontSize: 13, marginBottom: 8, fontWeight: "500" },
+  error: { color: N.acc, fontSize: 13, marginTop: 4, marginBottom: 8, fontWeight: "500" },
   chipShelf: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginVertical: 10 },
   buttons: { gap: 8, marginTop: 4 },
   microRow: { marginBottom: 16 },
@@ -567,8 +684,6 @@ const s = StyleSheet.create({
   logSectionTitle: {
     color: N.mute,
     fontSize: 12,
-    textTransform: "uppercase",
-    letterSpacing: 1,
     marginBottom: 8,
   },
   changeLogList: {
@@ -623,7 +738,7 @@ const s = StyleSheet.create({
   },
   calCellFaded: { opacity: 0.3 },
   calCellToday: { borderWidth: 1, borderColor: N.acc },
-  calCellSelected: { backgroundColor: "rgba(100, 160, 130, 0.2)" },
+  calCellSelected: { backgroundColor: alpha(Q.accent.sage, 0.2) },
   calCellNum: { color: N.ink, fontSize: 13, fontWeight: "500" },
   calCellNumFaded: { color: N.dim },
   calCellNumToday: { color: N.acc, fontWeight: "700" },

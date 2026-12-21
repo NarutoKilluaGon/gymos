@@ -1,18 +1,28 @@
 import { useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import {
-  Calendar,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import {
   ChevronDown,
   ChevronUp,
   MoreHorizontal,
+  Search,
   Trophy,
+  X,
 } from "lucide-react-native";
 
 import { CalendarSheet } from "@/components/workouts/forge-sheets";
+import { WeekStrip } from "@/components/ds/week-strip";
+import { RecordsView } from "@/components/workouts/records-view";
 import { Bar, FCard, Label, Pill, Seg, tap } from "@/components/workouts/forge-ui";
 import { Font } from "@/constants/design";
 import { F, FSerif } from "@/constants/forge-theme";
-import { Q } from "@/constants/quiet";
+import { Q, alpha } from "@/constants/quiet";
 import type { ForgeData } from "@/hooks/use-forge";
 import { useTodayKey } from "@/hooks/use-today-key";
 import { muscleBalance } from "@/services/forge/balance";
@@ -59,6 +69,10 @@ export function HistoryView({
   const [rangeDays, setRangeDays] = useState<7 | 30 | 90>(30);
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
+  const [recordsOpen, setRecordsOpen] = useState(false);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [displayLimit, setDisplayLimit] = useState(30);
 
   const plan = activePlan(data.settings) ?? undefined;
   const completed = useMemo(
@@ -71,6 +85,32 @@ export function HistoryView({
     () => buildCalendarSummaryMap(data.sessions, data.cardio),
     [data.sessions, data.cardio],
   );
+
+  const thisWeekCompletedDays = useMemo(() => {
+    const days: number[] = [];
+    const now = dateFromKey(todayKey);
+    const dayOfWeek = now.getDay();
+    const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+    const thisMonKey = addDaysToKey(todayKey, diffToMonday);
+    const thisSunKey = addDaysToKey(thisMonKey, 6);
+
+    for (const s of completed) {
+      const dKey = sessionDate(s);
+      if (dKey >= thisMonKey && dKey <= thisSunKey) {
+        const d = dateFromKey(dKey);
+        const dayIdx = (d.getDay() + 6) % 7;
+        if (!days.includes(dayIdx)) {
+          days.push(dayIdx);
+        }
+      }
+    }
+    return days;
+  }, [completed, todayKey]);
+
+  const todayIndex = useMemo(() => {
+    const now = dateFromKey(todayKey);
+    return (now.getDay() + 6) % 7;
+  }, [todayKey]);
 
   // 1. THIS WEEK SUMMARY HERO
   const thisWeekStats = useMemo(() => {
@@ -148,23 +188,61 @@ export function HistoryView({
     return list.slice(0, 8);
   }, [recent, data.catalog, unit]);
 
+  // Filtered sessions based on Find query
+  const visibleSessions = useMemo(() => {
+    if (!findQuery.trim()) {
+      return recent.slice(0, displayLimit);
+    }
+    const q = findQuery.toLowerCase().trim();
+    return recent.filter((session) =>
+      session.exercises.some((e) => e.name.toLowerCase().includes(q)),
+    );
+  }, [recent, findQuery, displayLimit]);
+
+  // Helper to extract best set for a matching exercise
+  const getExerciseBestSet = (session: WorkoutSession): string | null => {
+    if (!findQuery.trim()) return null;
+    const q = findQuery.toLowerCase().trim();
+    const ex = session.exercises.find((e) => e.name.toLowerCase().includes(q));
+    if (!ex) return null;
+    const valid = ex.sets.filter(
+      (st) => st.completed && !st.warmup && typeof st.weight === "number" && st.weight > 0,
+    );
+    if (valid.length === 0) return null;
+    const best = [...valid].sort((a, b) => b.weight! * b.reps - a.weight! * a.reps)[0];
+    return `${round1(fromKg(best.weight!, unit))} ${unit} × ${best.reps}`;
+  };
+
   // 4. GROUPED WEEKS FOR WORKOUTS LIST
   const groupedWeeks = useMemo(() => {
+    const now = dateFromKey(todayKey);
+    const dayOfWeek = now.getDay();
+    const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+    const thisMonKey = addDaysToKey(todayKey, diffToMonday);
+    const prevMonKey = addDaysToKey(thisMonKey, -7);
+
     const map = new Map<
       string,
       { title: string; totalVol: number; sessions: WorkoutSession[] }
     >();
 
-    for (const session of recent.slice(0, 30)) {
+    for (const session of visibleSessions) {
       const dKey = sessionDate(session);
       const d = dateFromKey(dKey);
-      const dayOfWeek = d.getDay();
-      const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
-      const mondayKey = addDaysToKey(dKey, diffToMonday);
+      const sDayOfWeek = d.getDay();
+      const sDiffToMonday = sDayOfWeek === 0 ? -6 : 1 - sDayOfWeek;
+      const mondayKey = addDaysToKey(dKey, sDiffToMonday);
       const monDate = dateFromKey(mondayKey);
       const sunDate = dateFromKey(addDaysToKey(mondayKey, 6));
 
-      const title = `Week of ${monDate.getDate()} ${MONTH_SHORT[monDate.getMonth()]} – ${sunDate.getDate()} ${MONTH_SHORT[sunDate.getMonth()]}`;
+      let title: string;
+      if (mondayKey === thisMonKey) {
+        title = "This week";
+      } else if (mondayKey === prevMonKey) {
+        title = "Last week";
+      } else {
+        title = `${monDate.getDate()} ${MONTH_SHORT[monDate.getMonth()]} to ${sunDate.getDate()} ${MONTH_SHORT[sunDate.getMonth()]}`;
+      }
 
       if (!map.has(mondayKey)) {
         map.set(mondayKey, { title, totalVol: 0, sessions: [] });
@@ -175,7 +253,7 @@ export function HistoryView({
     }
 
     return Array.from(map.values());
-  }, [recent, unit]);
+  }, [visibleSessions, todayKey, unit]);
 
   // 5. GRID DATA
   const grid = useMemo(() => historyGrid(data.sessions, unit, 10), [data.sessions, unit]);
@@ -204,9 +282,92 @@ export function HistoryView({
     });
   };
 
+  if (recordsOpen) {
+    return (
+      <RecordsView
+        sessions={data.sessions}
+        catalog={data.catalog}
+        unit={unit}
+        onBack={() => setRecordsOpen(false)}
+      />
+    );
+  }
+
   return (
     <View style={s.root}>
-      {/* HEADER CONTROLS: LIST / GRID SWITCH + CALENDAR BUTTON */}
+      {/* 1. HEADER SENTENCE & ACTIONS */}
+      <View style={s.headerSentenceRow}>
+        <Text style={s.headerSentence}>
+          {`${thisWeekStats.sessionsCount} session${thisWeekStats.sessionsCount === 1 ? "" : "s"} this week · ${formatNumber(Math.round(thisWeekStats.volume))} ${unit}`}
+        </Text>
+        <View style={s.headerActionLinks}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Find"
+            onPress={() => setFindOpen((prev) => !prev)}
+            hitSlop={8}
+          >
+            <Text style={[s.actionLinkText, findOpen && s.actionLinkActive]}>
+              Find
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Records"
+            onPress={() => setRecordsOpen(true)}
+            hitSlop={8}
+          >
+            <Text style={s.actionLinkText}>Records</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Calendar"
+            onPress={() => setCalendarOpen(true)}
+            hitSlop={8}
+          >
+            <Text style={s.actionLinkText}>Calendar</Text>
+          </Pressable>
+        </View>
+      </View>
+
+      {/* TRAINING-DAYS WEEK STRIP */}
+      <View style={s.weekStripContainer}>
+        <WeekStrip
+          completedDays={thisWeekCompletedDays}
+          todayIndex={todayIndex}
+          accentColor={Q.accent.ember}
+        />
+      </View>
+
+      {/* INLINE FIND / SEARCH BOX */}
+      {findOpen ? (
+        <View style={s.searchBox}>
+          <Search size={16} color={Q.color.mute} style={s.searchIcon} />
+          <TextInput
+            value={findQuery}
+            onChangeText={setFindQuery}
+            placeholder="Find exercises in history..."
+            placeholderTextColor={Q.color.mute}
+            style={s.searchInput}
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="search"
+            accessibilityLabel="Find exercises in history"
+          />
+          {findQuery.length > 0 ? (
+            <Pressable
+              onPress={() => setFindQuery("")}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Clear search"
+            >
+              <X size={16} color={Q.color.mute} />
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+
+      {/* HEADER CONTROLS: LIST / GRID SWITCH */}
       <View style={s.headerControls}>
         <View style={{ flex: 1 }}>
           <Seg
@@ -215,15 +376,6 @@ export function HistoryView({
             onChange={(m) => setViewMode(m as "list" | "grid")}
           />
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Open workout calendar"
-          onPress={() => setCalendarOpen(true)}
-          style={s.calBtn}
-          hitSlop={8}
-        >
-          <Calendar size={18} color={F.mute} />
-        </Pressable>
       </View>
 
       {viewMode === "grid" ? (
@@ -507,9 +659,14 @@ export function HistoryView({
                         }}
                         style={s.rowLeft}
                       >
-                        <Text style={s.workoutName} numberOfLines={1}>
-                          {displayName(session.name)}
-                        </Text>
+                        <View style={s.workoutTitleRow}>
+                          <Text style={s.workoutName} numberOfLines={1}>
+                            {displayName(session.name)}
+                          </Text>
+                          {session.prs && session.prs.length > 0 ? (
+                            <View style={s.emberDot} />
+                          ) : null}
+                        </View>
                         <Text style={s.meta}>
                           {`${date.getDate()} ${MONTH_SHORT[date.getMonth()]} · ${plural(
                             session.exercises.length,
@@ -520,10 +677,11 @@ export function HistoryView({
 
                       <View style={s.rowRight}>
                         <Text style={s.workoutVol}>
-                          {formatWeight(
-                            fromKg(sessionVolumeKg(session), unit),
-                            unit,
-                          )}
+                          {getExerciseBestSet(session) ??
+                            formatWeight(
+                              fromKg(sessionVolumeKg(session), unit),
+                              unit,
+                            )}
                         </Text>
                         {onDelete ? (
                           <Pressable
@@ -542,6 +700,17 @@ export function HistoryView({
                 })}
               </View>
             ))}
+
+            {recent.length > displayLimit && !findQuery.trim() ? (
+              <Pressable
+                onPress={() => setDisplayLimit((prev) => prev + 30)}
+                style={s.loadMoreBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Load older workouts"
+              >
+                <Text style={s.loadMoreText}>Load older workouts</Text>
+              </Pressable>
+            ) : null}
           </View>
         </>
       )}
@@ -656,7 +825,7 @@ const s = StyleSheet.create({
   barTrack: {
     flex: 1,
     height: 8,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    backgroundColor: alpha(Q.color.ink, 0.08),
     borderRadius: 4,
     overflow: "hidden",
     justifyContent: "center",
@@ -822,5 +991,72 @@ const s = StyleSheet.create({
     fontFamily: Q.font.sansRegular,
     fontSize: 13,
     color: Q.color.mute,
+  },
+  headerSentenceRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 6,
+  },
+  headerSentence: {
+    fontFamily: Q.font.sansRegular,
+    fontSize: 14,
+    color: Q.color.mute,
+  },
+  headerActionLinks: {
+    flexDirection: "row",
+    gap: 14,
+    alignItems: "center",
+  },
+  actionLinkText: {
+    fontFamily: Q.font.sansMedium,
+    fontSize: 13,
+    color: Q.color.mute,
+  },
+  actionLinkActive: {
+    color: Q.accent.ember,
+  },
+  weekStripContainer: {
+    marginVertical: 6,
+  },
+  searchBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    height: 56,
+    borderWidth: 1,
+    borderColor: Q.color.lineStrong,
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    marginVertical: 8,
+  },
+  searchIcon: {
+    marginRight: 10,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 15,
+    fontFamily: Q.font.sansRegular,
+    color: Q.color.ink,
+    paddingVertical: 0,
+  },
+  workoutTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  emberDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: Q.accent.ember,
+  },
+  loadMoreBtn: {
+    paddingVertical: 14,
+    alignItems: "center",
+  },
+  loadMoreText: {
+    fontFamily: Q.font.sansMedium,
+    fontSize: 13,
+    color: Q.accent.ember,
   },
 });

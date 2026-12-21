@@ -1,7 +1,6 @@
 import * as Haptics from "expo-haptics";
 import {
   ArrowUp,
-  Bookmark,
   Pencil,
 } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -42,8 +41,12 @@ import {
   fmtInt,
   tap,
 } from "@/components/nutrition/nourish-ui";
-import { Q } from "@/constants/quiet";
+import { accentOutline, Q } from "@/constants/quiet";
 import { N, NSerif } from "@/constants/nourish-theme";
+import { RecentFoods } from "@/components/nutrition/recent-foods";
+import { previewRepeatDayMeals } from "@/services/nourish/diary";
+import { recentFoods, recentFoodToDraft } from "@/services/nourish/recent-foods";
+import { resolveDiaryDayStatus } from "@/storage/repositories/nourish-day-status";
 import { useFoodLogger } from "@/hooks/use-food-logger";
 import type { useNourish } from "@/hooks/use-nourish";
 import { useTodayKey } from "@/hooks/use-today-key";
@@ -82,12 +85,11 @@ import {
 } from "@/utils/date";
 import { showToast, showUndoToast } from "@/utils/toast";
 
+// R20: Reuse the shared 3 choices matching storage values (1 | 2 | 3) 1:1.
 const SATIETY_OPTIONS: readonly { value: FeelValue; label: string }[] = [
-  { value: 1, label: "Very light" },
-  { value: 1, label: "Light" },
-  { value: 2, label: "Good" },
-  { value: 3, label: "Heavy" },
-  { value: 3, label: "Stuffed" },
+  { value: 1, label: "Still hungry" },
+  { value: 2, label: "Just right" },
+  { value: 3, label: "Too full" },
 ];
 
 type Nourish = ReturnType<typeof useNourish>;
@@ -290,6 +292,10 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
     onCardioText: openCardio,
   });
 
+  const recent = useMemo(() => recentFoods(
+    records ? [...records.values()].flatMap((record) => record.meals) : [], dayKey,
+  ), [records, dayKey]);
+
   const suggestions = useMemo<Suggestion[]>(() => {
     if (!data || !day || !ideasOpen) return [];
 
@@ -347,12 +353,37 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
     setPicked(next < todayKey ? next : null);
   }
 
-  /** Copy the day before the one being logged to, resolved at tap time. */
+  /** Preview copying yesterday's meals into the viewed day (never auto-completes). */
   function repeatPrevious() {
     const target = resolveDay();
     const source = records?.get(addDaysToKey(target, -1))?.meals ?? [];
+    if (source.length === 0) return;
 
-    if (source.length > 0) void actions.repeatInto(source, target);
+    const existing = records?.get(target)?.meals ?? [];
+    const preview = previewRepeatDayMeals(source, existing, target);
+    const dupCount = preview.filter((p) => p.isPossibleDuplicate).length;
+    const summaryLines = preview
+      .slice(0, 6)
+      .map((p) => `• ${p.meal.name} (${p.qty})${p.isPossibleDuplicate ? " — duplicate?" : ""}`);
+    const extra = preview.length > 6 ? `\n…and ${preview.length - 6} more` : "";
+    const dupNote =
+      dupCount > 0
+        ? `\n\n${dupCount} item${dupCount === 1 ? " already exists" : "s already exist"} on ${target}.`
+        : "";
+
+    Alert.alert(
+      `Copy ${preview.length} meal${preview.length === 1 ? "" : "s"} to ${target}?`,
+      `${summaryLines.join("\n")}${extra}${dupNote}\n\nDestination day stays partial until you confirm it complete.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Copy meals",
+          onPress: () => {
+            void actions.copySelected(source, target);
+          },
+        },
+      ],
+    );
   }
 
   async function send() {
@@ -552,7 +583,41 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
         <SummaryCard
           vm={summaryVm}
           onOpenMicros={() => setMicrosOpen(true)}
+          dayStatus={resolveDiaryDayStatus(data?.dayStatus?.[dayKey], day.meals.length)}
         />
+
+        {day.meals.length > 0 ? (
+          <View style={s.dayStatusRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                resolveDiaryDayStatus(data?.dayStatus?.[dayKey], day.meals.length) === "complete"
+                  ? "Reopen day as partial"
+                  : "Mark day complete"
+              }
+              onPress={() => {
+                tap();
+                const currentStatus = resolveDiaryDayStatus(
+                  data?.dayStatus?.[dayKey],
+                  day.meals.length,
+                );
+                if (currentStatus === "complete") {
+                  void actions.reopenDay(dayKey);
+                } else {
+                  void actions.markDayComplete(dayKey);
+                }
+              }}
+              hitSlop={8}
+              style={s.dayStatusBtn}
+            >
+              <Text style={s.dayStatusText}>
+                {resolveDiaryDayStatus(data?.dayStatus?.[dayKey], day.meals.length) === "complete"
+                  ? "Day confirmed complete · Reopen"
+                  : "Mark day complete"}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
 
 
 
@@ -620,10 +685,7 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
                         {SATIETY_OPTIONS.map((item) => {
                           const active =
                             selectedFeelLabels[id] === item.label ||
-                            (!selectedFeelLabels[id] &&
-                              ((currentFeel === 1 && item.label === "Light") ||
-                                (currentFeel === 2 && item.label === "Good") ||
-                                (currentFeel === 3 && item.label === "Heavy")));
+                            (!selectedFeelLabels[id] && currentFeel === item.value);
 
                           return (
                             <Pressable
@@ -712,6 +774,12 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
           },
         ]}
       >
+        {input.trim() === "" && !keyboardOpen && (
+          <RecentFoods foods={recent} disabled={logger.busy} onSelect={(food) => {
+            tap();
+            logger.openReview([recentFoodToDraft(food)], { notice: "From your previous log. Check the portion before saving." });
+          }} />
+        )}
         {/* Quick action links row */}
         <View style={s.dockLinks}>
           <Pressable
@@ -986,9 +1054,20 @@ function EntryRow({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Edit ${meal.name}`}
+        accessibilityHint="Long press to save this food to your library"
+        accessibilityActions={[
+          { name: "save", label: isSaved ? `${meal.name} is saved` : `Save ${meal.name}` },
+        ]}
+        onAccessibilityAction={(e) => {
+          if (e.nativeEvent.actionName === "save") onBookmark();
+        }}
         onPress={() => {
           tap();
           onPress();
+        }}
+        onLongPress={() => {
+          tap();
+          onBookmark();
         }}
         style={s.entryMainPressable}
       >
@@ -996,27 +1075,11 @@ function EntryRow({
           <Text style={s.entryName} numberOfLines={2}>
             {meal.name}
           </Text>
-          <Text style={s.entrySubText}>
+          <Text style={s.entrySubText} numberOfLines={1}>
             {meal.qty ?? "1 serving"} · {Math.round(meal.protein ?? 0)}g protein
           </Text>
         </View>
         <Text style={s.entryKcal}>{fmtInt(meal.calories ?? 0)} kcal</Text>
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={isSaved ? `${meal.name} is saved` : `Save ${meal.name}`}
-        hitSlop={12}
-        onPress={() => {
-          tap();
-          onBookmark();
-        }}
-        style={s.bookmarkBtn}
-      >
-        <Bookmark
-          size={16}
-          color={isSaved ? Q.accent.sage : Q.color.mute}
-          fill={isSaved ? Q.accent.sage : "none"}
-        />
       </Pressable>
     </View>
   );
@@ -1061,9 +1124,7 @@ const s = StyleSheet.create({
   stat: {},
   statLabel: {
     color: N.mute,
-    fontSize: 11,
-    letterSpacing: 1,
-    textTransform: "uppercase",
+    fontSize: 13,
   },
   statValue: {
     color: N.ink,
@@ -1143,17 +1204,10 @@ const s = StyleSheet.create({
     flexDirection: "row",
     alignItems: "baseline",
     justifyContent: "space-between",
-    marginRight: 8,
-  },
-  bookmarkBtn: {
-    minWidth: 44,
-    minHeight: 44,
-    paddingHorizontal: 8,
-    justifyContent: "center",
-    alignItems: "center",
+    marginRight: 0,
   },
   entryLine: { borderBottomWidth: 1, borderBottomColor: Q.color.line },
-  entryMain: { flex: 1, paddingRight: 12 },
+  entryMain: { flex: 1, flexShrink: 1, minWidth: 0, paddingRight: 12 },
   entryName: { fontFamily: Q.font.sansMedium, color: Q.color.ink, fontSize: 16, fontWeight: "500" },
   entrySubText: { fontFamily: Q.font.sansRegular, color: Q.color.mute, fontSize: 13, marginTop: 2 },
   entryKcal: {
@@ -1253,9 +1307,9 @@ const s = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 8,
-    backgroundColor: "rgba(140, 197, 162, 0.15)",
+    backgroundColor: "transparent",
     borderWidth: 1,
-    borderColor: "rgba(140, 197, 162, 0.4)",
+    borderColor: accentOutline(Q.accent.sage),
   },
   feelCollapsedChipText: {
     fontFamily: Q.font.sansSemiBold,
@@ -1274,6 +1328,8 @@ const s = StyleSheet.create({
   },
   dockLinks: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    rowGap: 8,
     alignItems: "center",
     gap: 18,
     marginBottom: 12,
@@ -1301,7 +1357,7 @@ const s = StyleSheet.create({
     backgroundColor: Q.color.bg,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "rgba(140, 197, 162, 0.4)",
+    borderColor: accentOutline(Q.accent.sage),
     paddingLeft: 16,
     paddingRight: 8,
     paddingVertical: 6,
@@ -1327,4 +1383,25 @@ const s = StyleSheet.create({
     justifyContent: "center",
   },
   sendOff: { opacity: 0.4 },
+  dayStatusRow: {
+    paddingHorizontal: 24,
+    paddingBottom: 12,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  dayStatusBtn: {
+    minHeight: 36,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: Q.color.line,
+    backgroundColor: Q.color.surface,
+    justifyContent: "center",
+  },
+  dayStatusText: {
+    fontFamily: Q.font.sansMedium,
+    fontSize: 12,
+    color: Q.accent.sage,
+  },
 });

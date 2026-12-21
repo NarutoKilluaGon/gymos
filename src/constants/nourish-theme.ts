@@ -1,4 +1,4 @@
-import { Q } from "./quiet";
+import { Q, alpha } from "./quiet";
 
 /**
  * Nourish palette: L · Quiet tokens with sage accent.
@@ -14,9 +14,12 @@ export const N = {
   acc: Q.accent.sage,
   accInk: Q.color.bg,
   gold: Q.accent.brass,
+  // One accent, three strengths: carbs and fat used to be grey
+  // (`mute` / `lineStrong`), which made two of three macro bars disappear
+  // into the background. Sage alphas keep them distinct and readable.
   protein: Q.accent.sage,
-  carbs: Q.color.mute,
-  fat: Q.color.lineStrong,
+  carbs: alpha(Q.accent.sage, 0.62),
+  fat: alpha(Q.accent.sage, 0.38),
   ok: Q.accent.sage,
   warn: Q.color.mute,
   bad: Q.accent.red,

@@ -3,6 +3,7 @@ import type {
   ChangeLogEntry,
   NourishSettings,
   SplitKey,
+  TargetHistoryEntry,
 } from "@/types/nourish";
 
 /** Give a target this long before changing it again; frequent changes
@@ -29,6 +30,57 @@ export const DEFAULT_SETTINGS: NourishSettings = {
   prefs: "",
   changeLog: [],
 };
+
+export const MIN_CALORIE_TARGET = 1200;
+export const MAX_CALORIE_TARGET = 8000;
+
+/**
+ * Enforces safe floors and ceilings on daily calorie targets.
+ */
+export function clampCalories(kcal: number): {
+  kcal: number;
+  clamped: boolean;
+  message?: string;
+} {
+  if (kcal < MIN_CALORIE_TARGET) {
+    return {
+      kcal: MIN_CALORIE_TARGET,
+      clamped: true,
+      message: "Capped at 1,200 kcal for safety.",
+    };
+  }
+  if (kcal > MAX_CALORIE_TARGET) {
+    return {
+      kcal: MAX_CALORIE_TARGET,
+      clamped: true,
+      message: `Capped at ${MAX_CALORIE_TARGET.toLocaleString()} kcal for safety.`,
+    };
+  }
+  return { kcal, clamped: false };
+}
+
+/**
+ * Clamps weekly weight change to ±1% of body weight per week.
+ */
+export function clampWeeklyRate(
+  rateKg: number,
+  bodyWeightKg = 70,
+): {
+  rateKg: number;
+  clamped: boolean;
+  message?: string;
+} {
+  const maxRate = Math.max(0.2, Math.round(bodyWeightKg * 0.01 * 100) / 100);
+  if (Math.abs(rateKg) > maxRate) {
+    const clampedRate = Math.sign(rateKg) * maxRate;
+    return {
+      rateKg: Math.round(clampedRate * 100) / 100,
+      clamped: true,
+      message: `Capped at ±${maxRate} kg/week for safety (1% bodyweight).`,
+    };
+  }
+  return { rateKg, clamped: false };
+}
 
 function finitePositive(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value > 0
@@ -63,6 +115,27 @@ export function normalizeSettings(raw: unknown): NourishSettings {
       )
     : [];
 
+  const targetHistory: TargetHistoryEntry[] = Array.isArray(raw.targetHistory)
+    ? raw.targetHistory.filter((entry): entry is TargetHistoryEntry => {
+        if (!isRecord(entry)) return false;
+        return (
+          typeof entry.effectiveDate === "string" &&
+          /^\d{4}-\d{2}-\d{2}$/.test(entry.effectiveDate) &&
+          typeof entry.kcal === "number" &&
+          Number.isFinite(entry.kcal) &&
+          entry.kcal > 0 &&
+          typeof entry.protein === "number" &&
+          Number.isFinite(entry.protein) &&
+          entry.protein > 0 &&
+          SPLITS.includes(entry.split as SplitKey) &&
+          CARDIO_RETURNS.some((c) => c.value === entry.cardioReturn) &&
+          typeof entry.weeklyRate === "number" &&
+          Number.isFinite(entry.weeklyRate) &&
+          typeof entry.recordedAt === "string"
+        );
+      })
+    : [];
+
   return {
     kcal: finitePositive(raw.kcal) ?? DEFAULT_SETTINGS.kcal,
     protein: finitePositive(raw.protein) ?? DEFAULT_SETTINGS.protein,
@@ -74,6 +147,11 @@ export function normalizeSettings(raw: unknown): NourishSettings {
       DEFAULT_SETTINGS.fallbackWeightKg,
     prefs: typeof raw.prefs === "string" ? raw.prefs : "",
     changeLog: log,
+    ...(typeof raw.schemaVersion === "number" &&
+    Number.isFinite(raw.schemaVersion)
+      ? { schemaVersion: raw.schemaVersion }
+      : {}),
+    ...(targetHistory.length > 0 ? { targetHistory } : {}),
   };
 }
 
@@ -180,12 +258,62 @@ export function withChange(
   description: string,
   now: Date,
 ): NourishSettings {
-  return {
+  const merged: NourishSettings = {
     ...settings,
     ...patch,
     changeLog: [
       ...settings.changeLog,
       { date: now.toISOString(), change: description },
     ],
+  };
+
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  const effectiveDate = `${year}-${month}-${day}`;
+
+  const existingHistory = settings.targetHistory ?? [];
+  const hasPriorEntry = existingHistory.some((e) => e.effectiveDate < effectiveDate);
+
+  // Preserve the previous target BEFORE the first change on or before today so
+  // changing today's target (e.g. 2000 -> 2500) never rewrites yesterday's target.
+  const preservedBaseline: TargetHistoryEntry[] = [];
+  if (!hasPriorEntry) {
+    const yesterdayDate = new Date(now.getTime() - 86_400_000);
+    const yYear = yesterdayDate.getFullYear();
+    const yMonth = String(yesterdayDate.getMonth() + 1).padStart(2, "0");
+    const yDay = String(yesterdayDate.getDate()).padStart(2, "0");
+    const yesterdayKey = `${yYear}-${yMonth}-${yDay}`;
+    preservedBaseline.push({
+      effectiveDate: yesterdayKey,
+      kcal: settings.kcal,
+      protein: settings.protein,
+      split: settings.split,
+      cardioReturn: settings.cardioReturn,
+      weeklyRate: settings.weeklyRate,
+      recordedAt: now.toISOString(),
+      note: "Previous target before change",
+    });
+  }
+
+  const nextEntry: TargetHistoryEntry = {
+    effectiveDate,
+    kcal: merged.kcal,
+    protein: merged.protein,
+    split: merged.split,
+    cardioReturn: merged.cardioReturn,
+    weeklyRate: merged.weeklyRate,
+    recordedAt: now.toISOString(),
+    note: description,
+  };
+  const nextHistory = [
+    ...existingHistory.filter((e) => e.effectiveDate !== effectiveDate),
+    ...preservedBaseline,
+    nextEntry,
+  ].sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
+
+  return {
+    ...merged,
+    targetHistory: nextHistory,
   };
 }

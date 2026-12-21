@@ -1,3 +1,8 @@
+import {
+  resolveEquipmentContext,
+  resolveLoadConvention,
+  resolveMeasurementKind,
+} from "@/services/data-contract";
 import { convert, type WeightUnit } from "@/services/forge/load";
 import type { CatalogExercise, PlanDay, PlanExercise } from "@/types/forge";
 import type {
@@ -81,17 +86,35 @@ export function bottomReps(target: string | undefined): number {
 
 
 /**
- * One exercise for a new session, prefilled from the last time it was done
- * (so the plate math is already in the inputs) and from the plan target.
+ * One exercise for a new session, prefilled from the last comparable session
+ * and plan target.
  *
- * Progressive overload: if EVERY set last time reached the top of the rep
- * range (and had a load, unless bodyweight), the planned load goes up one
- * step and reps drop back to the bottom of the range. A deload week cuts
- * sets to 60% (minimum 2) and loads to 90%, and never progresses.
+ * ONE progression policy: prefilling NEVER raises weights automatically.
+ * Progression suggestions come solely from `getProgressionSuggestion` and
+ * require an explicit Apply action. Deload cuts sets to 60% (never increasing
+ * set count) and loads to 90%.
  */
 export function buildExercise(input: {
-  exercise: Pick<CatalogExercise, "id" | "name" | "bodyweight" | "loadType">;
-  target?: Pick<PlanExercise, "sets" | "reps" | "weight" | "tip">;
+  exercise: Pick<
+    CatalogExercise,
+    | "id"
+    | "name"
+    | "bodyweight"
+    | "loadType"
+    | "measurementKind"
+    | "equipmentContext"
+    | "loadConvention"
+  >;
+  target?: Pick<
+    PlanExercise,
+    | "sets"
+    | "reps"
+    | "weight"
+    | "tip"
+    | "measurementKind"
+    | "equipmentContext"
+    | "loadConvention"
+  >;
   /** Work sets from the previous session, or null if none. */
   previous: readonly WorkoutSet[] | null;
   deload: boolean;
@@ -105,20 +128,26 @@ export function buildExercise(input: {
   const prev = previous && previous.length > 0 ? previous : null;
   const planned = target ? Number(target.sets) || DEFAULT_SETS : 0;
   const baseSets = target ? planned : prev ? prev.length : DEFAULT_SETS;
+  // Deload cuts sets to 60% (at least 1) and NEVER increases set count.
   const count = deload
-    ? Math.max(2, Math.round(baseSets * DELOAD_SET_FACTOR))
+    ? Math.min(baseSets, Math.max(1, Math.round(baseSets * DELOAD_SET_FACTOR)))
     : baseSets;
-  const repParsed = target ? parseRepTarget(target.reps) : null;
-  const targetThreshold =
-    repParsed?.kind === "amrap"
-      ? (repParsed.min !== undefined && repParsed.min > 0 ? repParsed.min + AMRAP_PROGRESSION_MARGIN : 0)
-      : (repParsed ? topReps(target?.reps) : 0);
   const bodyweight = exercise.bodyweight;
-  const progressed =
-    !deload &&
-    prev !== null &&
-    targetThreshold > 0 &&
-    prev.every((set) => (bodyweight || (set.weight ?? 0)) && set.reps >= targetThreshold);
+  const measurementKind = resolveMeasurementKind({
+    measurementKind: target?.measurementKind ?? exercise.measurementKind,
+    loadType: exercise.loadType,
+    bodyweight,
+  });
+  const equipmentContext = resolveEquipmentContext({
+    equipmentContext: target?.equipmentContext ?? exercise.equipmentContext,
+    loadType: exercise.loadType,
+    bodyweight,
+  });
+  const loadConvention = resolveLoadConvention({
+    loadConvention: target?.loadConvention ?? exercise.loadConvention,
+    loadType: exercise.loadType,
+    measurementKind,
+  });
   const step = STEP[unit];
   const targetWeight = target ? convert(target.weight, "kg", unit) : 0;
 
@@ -134,11 +163,19 @@ export function buildExercise(input: {
       weight =
         deload && lastWeight && !bodyweight
           ? roundTo(lastWeight * DELOAD_LOAD_FACTOR, step)
-          : rounded + (progressed ? step : 0);
-      reps = progressed ? bottomReps(target?.reps) || last.reps : last.reps;
+          : rounded;
+      reps = last.reps;
     }
 
-    return { id: newId(), reps, weight, unit, completed: false };
+    return {
+      id: newId(),
+      reps,
+      weight,
+      unit,
+      completed: false,
+      measurementKind,
+      loadConvention,
+    };
   });
 
   const tip = target?.tip ?? input.fallbackTip ?? "";
@@ -150,8 +187,10 @@ export function buildExercise(input: {
     sets,
     ...(bodyweight ? { bodyweight: true } : {}),
     ...(exercise.loadType ? { loadType: exercise.loadType } : {}),
+    measurementKind,
+    equipmentContext,
+    loadConvention,
     ...(tip ? { tip } : {}),
-    ...(progressed ? { progressed: true } : {}),
     ...(target?.reps ? { repTarget: target.reps } : {}),
   };
 }

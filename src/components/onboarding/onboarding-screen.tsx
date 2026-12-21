@@ -26,6 +26,7 @@ import { Card } from "@/components/ds/card";
 import { CountUp } from "@/components/ds/count-up";
 import { PressableScale } from "@/components/ds/pressable-scale";
 import { Font, Metric, Radius, Space, Type } from "@/constants/design";
+import { Q, alpha } from "@/constants/quiet";
 import { useTheme } from "@/contexts/theme-context";
 import { hapticSuccess } from "@/utils/haptics";
 import { buildCatalog } from "@/services/forge/catalog";
@@ -462,7 +463,7 @@ export function OnboardingScreen({ onDone }: Props) {
                         styles.iconCircle,
                         {
                           backgroundColor: isSelected
-                            ? "rgba(212, 175, 55, 0.15)"
+                            ? alpha(Q.accent.brass, 0.15)
                             : theme.card2,
                         },
                       ]}
@@ -836,9 +837,9 @@ export function OnboardingScreen({ onDone }: Props) {
 
             <Card style={styles.reviewCard}>
               <Text
-                style={[Type.eyebrow, { color: theme.acc, marginBottom: 8 }]}
+                style={[Type.meta, { color: theme.acc, marginBottom: 8, fontFamily: Q.font.sansMedium }]}
               >
-                HERE&apos;S YOUR DAY
+                Here&apos;s your day
               </Text>
               <Text style={[Type.title, { color: theme.ink, marginBottom: 4 }]}>
                 {goalOption.label}
@@ -850,6 +851,9 @@ export function OnboardingScreen({ onDone }: Props) {
               </Text>
               <Text style={[Type.meta, { color: theme.mute }]}>
                 Ready to track your workouts, nutrition, and recovery.
+              </Text>
+              <Text style={[Type.meta, { color: theme.mute, marginTop: 10 }]}>
+                GymOS is not medical advice.
               </Text>
             </Card>
           </View>

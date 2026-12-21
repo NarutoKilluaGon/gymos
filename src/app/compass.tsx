@@ -1,0 +1,1159 @@
+import { compareMeasurements, measurementTime, measurementValueIn } from "@/services/measurement-values";
+import React, { useCallback, useState } from "react";
+import {
+  Pressable,
+  ScrollView,
+  Share,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { useFocusEffect, useRouter } from "expo-router";
+import { authenticatePhotoAccess } from "@/storage/repositories/photo-lock";
+import { Q } from "@/constants/quiet";
+import { dismissFindingAction } from "@/services/compass/state";
+import { getCompassFindings } from "@/services/compass/engine";
+import { computeCompassStats } from "@/services/compass/stats";
+import { buildEraComparison, extractChangeMarkers } from "@/services/compass/markers";
+import type {
+  ChangeMarker,
+  CompassDataContext,
+  CompassPeriod,
+  CompassPeriodStats,
+  EraComparison,
+  Finding,
+} from "@/services/compass/types";
+import { DetailChartView, type ChartDataPoint } from "@/components/compass/detail-chart";
+import { NorthStarEditorSheet } from "@/components/dashboard/north-star-setup-card";
+import { Heatmap } from "@/components/insights/heatmap";
+import { MonthlySummaryCard } from "@/components/insights/monthly-summary";
+import { getHeatmap, getMonthlySummaries } from "@/services/insights";
+import type { HeatmapWeek, MonthlySummary } from "@/types/insights";
+import { EraView } from "@/components/compass/era-view";
+import { PhotoTimelineView } from "@/components/compass/photo-compare";
+import { BodySheet } from "@/components/quick-add/body-sheet";
+import { RecordsView, getRecentRecords, type RecentRecordSummary } from "@/components/workouts/records-view";
+import {
+  convertWeight,
+  convertLength,
+  type WeightUnit,
+  type LengthUnit,
+} from "@/storage/repositories/preferences";
+import {
+  measurementPoints,
+  weeklySessionPoints,
+  weeklyVolumePoints,
+  withinPeriod,
+} from "@/services/compass/series";
+
+export default function CompassScreen() {
+  const router = useRouter();
+
+  const [loading, setLoading] = useState(true);
+  const [context, setContext] = useState<CompassDataContext | null>(null);
+  const [findings, setFindings] = useState<Finding[]>([]);
+  const [period, setPeriod] = useState<CompassPeriod>("7d");
+  const periodLabel =
+    period === "7d" ? "7D" : period === "30d" ? "30D" : period === "90d" ? "90D" : "All time";
+  const [bodySheetVisible, setBodySheetVisible] = useState(false);
+  const [goalEditorVisible, setGoalEditorVisible] = useState(false);
+  const [heatmap, setHeatmap] = useState<HeatmapWeek[]>([]);
+  const [monthlies, setMonthlies] = useState<MonthlySummary[]>([]);
+
+  // Subview navigation states
+  const [selectedEraComparison, setSelectedEraComparison] = useState<EraComparison | null>(null);
+  const [photoTimelineVisible, setPhotoTimelineVisible] = useState(false);
+  const [recordsViewVisible, setRecordsViewVisible] = useState(false);
+  const [activeChartMetric, setActiveChartMetric] = useState<{
+    title: string;
+    subtitle?: string;
+    accent: string;
+    unit: string;
+    target?: number;
+    points: ChartDataPoint[];
+  } | null>(null);
+
+  const loadData = useCallback(async () => {
+    try {
+      // The consistency calendar and monthly summary moved here from Hub's
+      // Insights sheet, so they load alongside the Compass context.
+      const [res, weeks, summaries] = await Promise.all([
+        getCompassFindings(),
+        getHeatmap().catch(() => [] as HeatmapWeek[]),
+        getMonthlySummaries().catch(() => [] as MonthlySummary[]),
+      ]);
+      setContext(res.context);
+      setFindings(res.findings);
+      setHeatmap(weeks);
+      setMonthlies(summaries);
+    } catch {
+      // Fallback
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadData();
+    }, [loadData]),
+  );
+
+  const handleDismissFinding = async (findingId: string) => {
+    await dismissFindingAction(findingId);
+    setFindings((prev) => prev.filter((f) => f.id !== findingId));
+  };
+
+  const handleShareWeek = async () => {
+    const findingText = findings[0] ? `\nFinding: ${findings[0].sentence}` : "";
+    const message = `GymOS · Compass (This week)\nSessions: ${periodStats?.sessions.formatted ?? "0"}\nVolume: ${periodStats?.volume.formatted ?? "0"}${findingText}`;
+    try {
+      await Share.share({
+        message,
+        title: "GymOS Week in Review",
+      });
+    } catch {
+      // User cancelled
+    }
+  };
+
+  // If subviews are active, render them full screen
+  if (selectedEraComparison) {
+    return (
+      <EraView
+        comparison={selectedEraComparison}
+        onBack={() => setSelectedEraComparison(null)}
+      />
+    );
+  }
+
+  if (activeChartMetric) {
+    return (
+      <DetailChartView
+        title={activeChartMetric.title}
+        subtitle={activeChartMetric.subtitle}
+        moduleAccent={activeChartMetric.accent}
+        unit={activeChartMetric.unit}
+        points={activeChartMetric.points}
+        targetValue={activeChartMetric.target}
+        onBack={() => setActiveChartMetric(null)}
+      />
+    );
+  }
+
+  if (photoTimelineVisible && context) {
+    return (
+      <PhotoTimelineView
+        photos={context.photos}
+        onBack={() => setPhotoTimelineVisible(false)}
+      />
+    );
+  }
+
+  if (recordsViewVisible && context) {
+    return (
+      <RecordsView
+        sessions={context.sessions}
+        unit={context.weightUnit}
+        onBack={() => setRecordsViewVisible(false)}
+      />
+    );
+  }
+
+  // Check empty state: fewer than 3 sessions and no meals
+  const finishedSessionsCount = context?.sessions.filter((s) => Boolean(s.endedAt)).length ?? 0;
+  const hasMeals = Object.values(context?.dailyActivities ?? {}).some(
+    (act) => act.meals && act.meals.length > 0,
+  );
+  const hasMeasurements = (context?.measurements.length ?? 0) > 0;
+  const isEmpty =
+    !loading &&
+    finishedSessionsCount < 3 &&
+    !hasMeals &&
+    !hasMeasurements &&
+    !context?.northStar;
+
+  if (isEmpty) {
+    return (
+      <View style={styles.root}>
+        <View style={styles.header}>
+          <Text style={styles.headerTitle}>Compass</Text>
+          <Text style={styles.headerSubtitle}>This week</Text>
+        </View>
+        <View style={styles.emptyContainer}>
+          <Text style={styles.emptyText}>
+            Compass starts working after a few days of logging.
+          </Text>
+        </View>
+      </View>
+    );
+  }
+
+  // Readings carry their own unit; show them in the unit the user picked.
+  function convertForDisplay(
+    value: number,
+    from: string | undefined,
+    to: string,
+  ): number {
+    if (!from || from === to) return value;
+
+    if (
+      (from === "kg" || from === "lb") &&
+      (to === "kg" || to === "lb")
+    ) {
+      return Math.round(
+        convertWeight(value, from as WeightUnit, to as WeightUnit) * 10,
+      ) / 10;
+    }
+
+    if (
+      (from === "in" || from === "cm") &&
+      (to === "in" || to === "cm")
+    ) {
+      return Math.round(
+        convertLength(value, from as LengthUnit, to as LengthUnit) * 10,
+      ) / 10;
+    }
+
+    return value;
+  }
+
+  // One row per measured type, each showing its own newest reading.
+  const bodyRows = (["weight", "waist"] as const)
+    .map((type) => {
+      const unit =
+        type === "weight"
+          ? (context?.weightUnit ?? "lb")
+          : (context?.lengthUnit ?? "in");
+
+      return {
+        type,
+        label: type === "weight" ? "Weight" : "Waist",
+        unit,
+        points: measurementPoints(context?.measurements ?? [], type).map((p) => ({
+          ...p,
+          value: convertForDisplay(p.value, p.unit, unit),
+          unit,
+        })),
+      };
+    })
+    .filter((row) => row.points.length > 0);
+
+  if (bodyRows.length === 0) {
+    return (
+      <View style={styles.root}>
+        <View style={styles.header}>
+          <Text style={styles.headerTitle}>Compass</Text>
+          <Text style={styles.headerSubtitle}>This week</Text>
+        </View>
+        <View style={styles.emptyContainer}>
+          <Text style={styles.emptyText}>
+            Compass starts working after a few days of logging.
+          </Text>
+        </View>
+      </View>
+    );
+  }
+
+  const periodStats: CompassPeriodStats | null = context
+    ? computeCompassStats(context, period)
+    : null;
+
+  const markers: ChangeMarker[] = context ? extractChangeMarkers(context) : [];
+
+  // Headline calculations
+  const measurements = context?.measurements ?? [];
+  const waistMeasurements = measurements
+    .filter((m) => m.type === "waist" && m.value > 0)
+    .sort(compareMeasurements);
+
+  const weightMeasurements = measurements
+    .filter((m) => m.type === "weight" && m.value > 0)
+    .sort(compareMeasurements);
+
+  // Determine headline status
+  let headlineSentence = "";
+  // Only a goal with a saved baseline and target can fill the progress
+  // line. Without both, the bar stays hidden: a half-filled track and an
+  // ETA derived from a made-up 5-unit gap were both fabricated.
+  let progressRatio: number | null = null;
+
+  // If a North Star goal is set, drive the headline from that metric's own
+  // readings. One reading is enough: the goal stores its own starting point,
+  // so waiting for a second reading hid progress the app already had.
+  const northStar = context?.northStar;
+  const goalMetric = northStar?.metric;
+  const goalUnit =
+    northStar?.unit ??
+    (goalMetric === "weight"
+      ? (context?.weightUnit ?? "kg")
+      : (context?.lengthUnit ?? "in"));
+
+  const goalMeasurements = goalMetric
+    ? measurements
+        .filter((m) => m.type === goalMetric && m.value > 0)
+        .sort(compareMeasurements)
+    : [];
+
+  // Without a goal, follow whichever tracked type has more readings.
+  const trackWaist = waistMeasurements.length >= weightMeasurements.length;
+  const primaryMeasurements =
+    goalMetric
+      ? goalMeasurements
+      : trackWaist
+        ? waistMeasurements
+        : weightMeasurements;
+
+  const metricName = goalMetric ?? (trackWaist ? "waist" : "weight");
+  const metricUnit = goalMetric
+    ? goalUnit
+    : metricName === "weight"
+      ? (context?.weightUnit ?? "kg")
+      : (context?.lengthUnit ?? "in");
+
+  if (northStar && goalMetric && primaryMeasurements.length >= 1) {
+    // Goal progress line uses the goal's starting point and target.
+    const latest = primaryMeasurements[primaryMeasurements.length - 1];
+    // The reading keeps the unit it was logged in; compare in the goal's unit.
+    const current = measurementValueIn(latest, goalUnit);
+    const baseline = northStar.baseline;
+    const target = northStar.targetValue;
+    const dir = northStar.direction ?? "down";
+
+    if (current === null) {
+      headlineSentence = "This reading uses a different unit. Add a matching reading to see progress.";
+    } else if (target !== undefined && dir === "maintain") {
+      const distance = Math.abs(current - target);
+      headlineSentence = distance < 0.05
+        ? `At your target of ${target} ${metricUnit}.`
+        : `${distance.toFixed(1)} ${metricUnit} ${current > target ? "above" : "below"} your target of ${target} ${metricUnit}.`;
+    } else if (baseline !== undefined && target !== undefined && baseline !== target) {
+      // Signed distance handles both increasing and decreasing goals.
+      progressRatio = Math.min(1, Math.max(0, (current - baseline) / (target - baseline)));
+      const remaining = target > baseline ? target - current : current - target;
+      headlineSentence = remaining <= 0
+        ? "100% of the way from your starting point to the target."
+        : `${remaining.toFixed(1)} ${metricUnit} to go to your target of ${target} ${metricUnit}.`;
+    } else {
+      headlineSentence = "Add a starting point and target to this goal to see progress.";
+    }
+  } else if (primaryMeasurements.length === 0) {
+    headlineSentence = `No ${metricName} readings yet.`;
+  } else if (primaryMeasurements.length === 1) {
+    headlineSentence = `Needs one more ${metricName} reading to show a trend.`;
+  } else {
+    // No goal: report what the readings actually did. No weeks-to-target
+    // estimate, because there is no target to estimate against.
+    const first = primaryMeasurements[0];
+    const last = primaryMeasurements[primaryMeasurements.length - 1];
+    const firstValue = convertForDisplay(first.value, first.unit, metricUnit);
+    const lastValue = convertForDisplay(last.value, last.unit, metricUnit);
+    const diff = lastValue - firstValue;
+    const spanDays = Math.round(
+      (measurementTime(last) - measurementTime(first)) /
+        86_400_000,
+    );
+    const current = Number.isInteger(lastValue)
+      ? String(lastValue)
+      : lastValue.toFixed(1);
+    const change = Math.abs(diff).toFixed(1);
+
+    if (diff === 0) {
+      headlineSentence = `Holding steady at ${current} ${metricUnit} across ${primaryMeasurements.length} readings.`;
+    } else {
+      const window = spanDays >= 1 ? ` since your first reading ${spanDays} days ago` : " since your first reading";
+      headlineSentence = `${diff > 0 ? "Up" : "Down"} ${change} ${metricUnit}${window}.`;
+    }
+  }
+
+  // Records for Records section
+  const recentRecords: RecentRecordSummary[] = context ? getRecentRecords(context.sessions, 3) : [];
+
+  // Photos info
+  const progressPhotosOnly = (context?.photos ?? []).filter((p) => p.kind !== "workout");
+  const latestPhotoDate = progressPhotosOnly[0]?.date || null;
+
+  return (
+    <ScrollView style={styles.root} contentContainerStyle={styles.content}>
+      {/* 1. Header */}
+      <View style={styles.header}>
+        <View>
+          <Text style={styles.headerTitle}>Compass</Text>
+          <Text style={styles.headerSubtitle}>This week</Text>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Share week summary"
+          onPress={handleShareWeek}
+          hitSlop={8}
+        >
+          <Text style={styles.actionText}>Share</Text>
+        </Pressable>
+      </View>
+
+      {/* 2. Headline / goal card */}
+      <View style={styles.headlineSection}>
+        <View style={styles.headlineTitleRow}>
+          <Text style={styles.headlineTitle}>
+            {context?.northStar?.title
+              ? context.northStar.title
+              : "Set your North Star"}
+          </Text>
+          {context?.northStar ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Edit goal"
+              onPress={() => setGoalEditorVisible(true)}
+              hitSlop={8}
+            >
+              <Text style={styles.actionText}>Edit</Text>
+            </Pressable>
+          ) : null}
+        </View>
+        <Text style={styles.headlineSentence}>{headlineSentence}</Text>
+        {northStar?.baseline !== undefined && northStar?.targetValue !== undefined ? (
+          <Text style={styles.headlineMeta}>
+            {`Start ${northStar.baseline} ${goalUnit} · target ${northStar.targetValue} ${goalUnit}`}
+          </Text>
+        ) : null}
+        {/* Brass progress line with target tick, only when both ends are real */}
+        {progressRatio !== null ? (
+          <View
+            style={styles.progressTrack}
+            accessibilityRole="progressbar"
+            accessibilityLabel="Goal progress"
+            accessibilityValue={{ min: 0, max: 100, now: Math.round(progressRatio * 100) }}
+          >
+            <View
+              style={[
+                styles.progressBar,
+                { width: `${Math.round(progressRatio * 100)}%` },
+              ]}
+            />
+            <View style={styles.progressTick} />
+          </View>
+        ) : null}
+      </View>
+
+      {/* 3. Actions (findings, top 3 with evidence and one action) */}
+      {findings.length > 0 ? (
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>Actions</Text>
+          <View style={styles.findingsList}>
+            {findings.map((f) => (
+              <View key={f.id} style={styles.findingCard}>
+                <Text style={styles.findingSentence}>{f.sentence}</Text>
+                <Text style={styles.findingEvidence}>{f.evidence}</Text>
+                <View style={styles.findingActions}>
+                  {f.action ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={f.action.label}
+                      onPress={() => router.push(f.action!.route as any)}
+                      hitSlop={8}
+                    >
+                      <Text style={styles.actionText}>{f.action.label}</Text>
+                    </Pressable>
+                  ) : null}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Dismiss finding"
+                    onPress={() => handleDismissFinding(f.id)}
+                    hitSlop={8}
+                  >
+                    <Text style={styles.dismissText}>Dismiss</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ))}
+          </View>
+        </View>
+      ) : null}
+
+      {/* 4. Numbers */}
+      <View style={styles.section}>
+        <View style={styles.sectionHeaderRow}>
+          <Text style={styles.sectionLabel}>Trends</Text>
+          <View style={styles.periodTabs}>
+            {(["7d", "30d", "90d", "all"] as const).map((p) => {
+              const isSelected = period === p;
+              const tabLabel =
+                p === "7d" ? "7D" : p === "30d" ? "30D" : p === "90d" ? "90D" : "All";
+              return (
+                <Pressable
+                  key={p}
+                  accessibilityRole="tab"
+                  accessibilityLabel={tabLabel}
+                  accessibilityState={{ selected: isSelected }}
+                  onPress={() => setPeriod(p)}
+                  hitSlop={8}
+                >
+                  <Text
+                    style={[
+                      styles.periodTabText,
+                      isSelected && styles.periodTabTextSelected,
+                    ]}
+                  >
+                    {tabLabel}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        {periodStats ? (
+          <View style={styles.numbersTable}>
+            {/* Sessions */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Sessions: ${periodStats.sessions.formatted}`}
+              onPress={() => {
+                if (!context) return;
+                setActiveChartMetric({
+                  title: "Sessions per week",
+                  subtitle: periodLabel,
+                  accent: Q.accent.ember,
+                  unit: "sessions",
+                  points: weeklySessionPoints(context.sessions, context.today, period),
+                });
+              }}
+              style={styles.numberRow}
+            >
+              <Text style={styles.numberLabel}>Sessions</Text>
+              <View style={styles.numberRight}>
+                <Text style={styles.numberValue}>{periodStats.sessions.formatted}</Text>
+                <Text style={styles.numberDiff}>{periodStats.sessions.diffText}</Text>
+              </View>
+            </Pressable>
+
+            {/* Volume */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Volume: ${periodStats.volume.formatted}`}
+              onPress={() => {
+                if (!context) return;
+                const unit = context.weightUnit;
+                setActiveChartMetric({
+                  title: "Volume per week",
+                  subtitle: periodLabel,
+                  accent: Q.accent.ember,
+                  unit,
+                  points: weeklyVolumePoints(context.sessions, context.today, period, unit),
+                });
+              }}
+              style={styles.numberRow}
+            >
+              <Text style={styles.numberLabel}>Volume</Text>
+              <View style={styles.numberRight}>
+                <Text style={styles.numberValue}>{periodStats.volume.formatted}</Text>
+                <Text style={styles.numberDiff}>{periodStats.volume.diffText}</Text>
+              </View>
+            </Pressable>
+
+            {/* Time in gym — a total, with no chart behind it */}
+            <View style={styles.numberRow}>
+              <Text style={styles.numberLabel}>Time in the gym</Text>
+              <View style={styles.numberRight}>
+                <Text style={styles.numberValue}>{periodStats.timeInGym.formatted}</Text>
+                <Text style={styles.numberDiff}>{periodStats.timeInGym.diffText}</Text>
+              </View>
+            </View>
+
+            {/* Average session length — a summary, with no chart behind it */}
+            <View style={styles.numberRow}>
+              <Text style={styles.numberLabel}>Average session length</Text>
+              <View style={styles.numberRight}>
+                <Text style={styles.numberValue}>{periodStats.avgSessionLength.formatted}</Text>
+                <Text style={styles.numberDiff}>{periodStats.avgSessionLength.diffText}</Text>
+              </View>
+            </View>
+
+            {/* Average protein */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Average protein: ${periodStats.avgProtein.formatted}`}
+              onPress={() => {
+                const points: ChartDataPoint[] = [];
+                for (const [date, act] of Object.entries(context?.dailyActivities || {})) {
+                  let p = 0;
+                  for (const m of act.meals || []) p += m.protein || 0;
+                  if (p > 0) points.push({ date, value: p });
+                }
+                points.sort((a, b) => a.date.localeCompare(b.date));
+                setActiveChartMetric({
+                  title: "Daily protein",
+                  subtitle: periodLabel,
+                  accent: Q.accent.sage,
+                  unit: "g",
+                  target: context?.proteinTarget,
+                  points: context
+                    ? withinPeriod(points, context.today, period)
+                    : points,
+                });
+              }}
+              style={styles.numberRow}
+            >
+              <Text style={styles.numberLabel}>Average protein</Text>
+              <View style={styles.numberRight}>
+                <Text style={styles.numberValue}>{periodStats.avgProtein.formatted}</Text>
+                <Text style={styles.numberDiff}>{periodStats.avgProtein.diffText}</Text>
+              </View>
+            </Pressable>
+
+            {/* Average sleep */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Average sleep: ${periodStats.avgSleep.formatted}`}
+              onPress={() => {
+                const points: ChartDataPoint[] = [];
+                for (const [date, act] of Object.entries(context?.dailyActivities || {})) {
+                  let min = 0;
+                  for (const sl of act.sleep || []) {
+                    if (sl.startedAt && sl.endedAt) {
+                      min += (new Date(sl.endedAt).getTime() - new Date(sl.startedAt).getTime()) / 60_000;
+                    }
+                  }
+                  if (min > 0) points.push({ date, value: Number((min / 60).toFixed(1)) });
+                }
+                points.sort((a, b) => a.date.localeCompare(b.date));
+                setActiveChartMetric({
+                  title: "Sleep duration",
+                  subtitle: periodLabel,
+                  accent: Q.accent.orchid,
+                  unit: "h",
+                  points: context
+                    ? withinPeriod(points, context.today, period)
+                    : points,
+                });
+              }}
+              style={styles.numberRow}
+            >
+              <Text style={styles.numberLabel}>Average sleep</Text>
+              <View style={styles.numberRight}>
+                <Text style={styles.numberValue}>{periodStats.avgSleep.formatted}</Text>
+                <Text style={styles.numberDiff}>{periodStats.avgSleep.diffText}</Text>
+              </View>
+            </Pressable>
+
+            {/* Average steps */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Average steps: ${periodStats.avgSteps.formatted}`}
+              onPress={() => {
+                const points: ChartDataPoint[] = [];
+                for (const [date, st] of Object.entries(context?.steps || {})) {
+                  if (typeof st === "number" && st > 0) {
+                    points.push({ date, value: st });
+                  }
+                }
+                points.sort((a, b) => a.date.localeCompare(b.date));
+                setActiveChartMetric({
+                  title: "Daily steps",
+                  subtitle: periodLabel,
+                  accent: Q.accent.periwinkle,
+                  unit: "steps",
+                  points: context
+                    ? withinPeriod(points, context.today, period)
+                    : points,
+                });
+              }}
+              style={styles.numberRow}
+            >
+              <Text style={styles.numberLabel}>Average steps</Text>
+              <View style={styles.numberRight}>
+                <Text style={styles.numberValue}>{periodStats.avgSteps.formatted}</Text>
+                <Text style={styles.numberDiff}>{periodStats.avgSteps.diffText}</Text>
+              </View>
+            </Pressable>
+
+            {/* Calorie adherence — a share of logged days, so it waits for 7 */}
+            {(periodStats.calorieAdherence.n ?? 0) >= 7 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Calorie adherence: ${periodStats.calorieAdherence.formatted}`}
+                onPress={() => {
+                  if (!context) return;
+                  const points: ChartDataPoint[] = [];
+                  for (const [date, act] of Object.entries(context.dailyActivities || {})) {
+                    let kcal = 0;
+                    for (const m of act.meals || []) kcal += m.calories || 0;
+                    if (kcal > 0) points.push({ date, value: kcal });
+                  }
+                  points.sort((a, b) => a.date.localeCompare(b.date));
+                  setActiveChartMetric({
+                    title: "Daily calories",
+                    subtitle: periodLabel,
+                    accent: Q.accent.sage,
+                    unit: "kcal",
+                    target: context.calorieTarget,
+                    points: withinPeriod(points, context.today, period),
+                  });
+                }}
+                style={styles.numberRow}
+              >
+                <Text style={styles.numberLabel}>Calorie adherence</Text>
+                <View style={styles.numberRight}>
+                  <Text style={styles.numberValue}>{periodStats.calorieAdherence.formatted}</Text>
+                  <Text style={styles.numberDiff}>{periodStats.calorieAdherence.diffText}</Text>
+                </View>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+
+        {heatmap.length > 0 && finishedSessionsCount > 0 ? (
+          <View style={styles.consistencyBlock}>
+            <Text style={styles.blockLabel}>Workout consistency</Text>
+            <Text style={styles.blockCaption}>
+              Last 17 weeks · darker means more workouts
+            </Text>
+            <View style={styles.heatmapWrap}>
+              <Heatmap weeks={heatmap} />
+            </View>
+          </View>
+        ) : null}
+
+        {monthlies.length > 0 ? (
+          <View style={styles.monthlyBlock}>
+            <MonthlySummaryCard summaries={monthlies} />
+          </View>
+        ) : null}
+      </View>
+
+      {/* 5. What changed */}
+      {markers.length > 0 ? (
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>What changed</Text>
+          <View style={styles.timelineList}>
+            {markers.map((marker) => (
+              <Pressable
+                key={marker.id}
+                accessibilityRole="button"
+                accessibilityLabel={`${marker.title}, ${marker.date}: ${marker.summary}`}
+                onPress={() => {
+                  if (context) {
+                    const era = buildEraComparison(marker, context, markers);
+                    setSelectedEraComparison(era);
+                  }
+                }}
+                style={styles.timelineItem}
+              >
+                <View style={styles.markerDot} />
+                <View style={styles.markerBody}>
+                  <View style={styles.markerHeader}>
+                    <Text style={styles.markerTitle}>{marker.title}</Text>
+                    <Text style={styles.markerDate}>{marker.date}</Text>
+                  </View>
+                  <Text style={styles.markerSummary}>{marker.summary}</Text>
+                </View>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      ) : null}
+
+      {/* 6. Body */}
+      <View style={styles.section}>
+        <View style={styles.sectionHeaderRow}>
+          <Text style={styles.sectionLabel}>Body</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Log body entry"
+            onPress={() => setBodySheetVisible(true)}
+            hitSlop={8}
+          >
+            <Text style={styles.actionText}>Log</Text>
+          </Pressable>
+        </View>
+
+        <View style={styles.numbersTable}>
+          {/* Body rows - one per measured type */}
+          {bodyRows.length > 0 ? (
+            bodyRows.map((row) => {
+              const latest = row.points[row.points.length - 1];
+              const first = row.points[0];
+              const delta = latest.value - first.value;
+
+              return (
+                <Pressable
+                  key={row.type}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${row.label}: ${latest.value} ${row.unit}, ${row.points.length} readings`}
+                  onPress={() =>
+                    setActiveChartMetric({
+                      title: `${row.label} over time`,
+                      subtitle:
+                        row.points.length === 1
+                          ? "1 reading"
+                          : `${row.points.length} readings`,
+                      accent: Q.accent.brass,
+                      unit: row.unit,
+                      points: row.points,
+                    })
+                  }
+                  style={styles.numberRow}
+                >
+                  <Text style={styles.numberLabel}>{row.label}</Text>
+                  <View style={styles.numberRight}>
+                    <Text style={styles.numberValue}>
+                      {latest.value} {row.unit}
+                    </Text>
+                    {row.points.length > 1 ? (
+                      <Text style={styles.numberDiff}>
+                        {delta > 0 ? "+" : ""}
+                        {delta.toFixed(1)} {row.unit} vs first
+                      </Text>
+                    ) : (
+                      <Text style={styles.numberDiff}>
+                        one more reading shows the trend
+                      </Text>
+                    )}
+                  </View>
+                </Pressable>
+              );
+            })
+          ) : (
+            <View style={styles.numberRow}>
+              <Text style={styles.numberLabel}>No measurements yet</Text>
+              <Text style={styles.numberDiff}>Tap Log to add one</Text>
+            </View>
+          )}
+
+          {/* North Star prompt row */}
+          {bodyRows.length > 0 &&
+            !context?.northStar && (
+              <View style={styles.numberRow}>
+                <Text style={styles.numberLabel}>Set your North Star</Text>
+                <Text style={styles.numberDiff}>Set goal</Text>
+              </View>
+            )}
+
+          {/* Photos row */}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Photos: ${progressPhotosOnly.length}`}
+            onPress={async () => {
+              const ok = await authenticatePhotoAccess();
+              if (ok) {
+                setPhotoTimelineVisible(true);
+              }
+            }}
+            style={styles.numberRow}
+          >
+            <Text style={styles.numberLabel}>Photos</Text>
+            <View style={styles.numberRight}>
+              <Text style={styles.numberValue}>{progressPhotosOnly.length}</Text>
+              {latestPhotoDate ? (
+                <Text style={styles.numberDiff}>Latest {latestPhotoDate}</Text>
+              ) : null}
+            </View>
+          </Pressable>
+        </View>
+      </View>
+
+      {/* 7. Records */}
+      {recentRecords.length > 0 ? (
+        <View style={styles.section}>
+          <View style={styles.sectionHeaderRow}>
+            <Text style={styles.sectionLabel}>Records</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="View all records"
+              onPress={() => setRecordsViewVisible(true)}
+              hitSlop={8}
+            >
+              <Text style={styles.actionText}>All records</Text>
+            </Pressable>
+          </View>
+
+          <View style={styles.numbersTable}>
+            {recentRecords.map((pr: RecentRecordSummary, index: number) => (
+              <View key={`${pr.exerciseId}-${index}`} style={styles.numberRow}>
+                <Text style={styles.numberLabel}>{pr.exerciseName || pr.exerciseId}</Text>
+                <View style={styles.numberRight}>
+                  <Text style={styles.numberValue}>
+                    {pr.weight} {pr.unit} × {pr.reps}
+                  </Text>
+                </View>
+              </View>
+            ))}
+          </View>
+        </View>
+      ) : null}
+
+      {/* Goal editor, opened from the headline's Edit affordance */}
+      {context?.northStar ? (
+        <NorthStarEditorSheet
+          visible={goalEditorVisible}
+          initial={context.northStar}
+          onSaved={() => {
+            setGoalEditorVisible(false);
+            void loadData();
+          }}
+          onClose={() => setGoalEditorVisible(false)}
+        />
+      ) : null}
+
+      {/* Body Sheet Modal */}
+      <BodySheet
+        visible={bodySheetVisible}
+        weightUnit={context?.weightUnit}
+        onClose={() => setBodySheetVisible(false)}
+        onMeasurementSaved={() => void loadData()}
+        onPhotoSaved={() => void loadData()}
+      />
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: Q.color.bg,
+  },
+  content: {
+    paddingHorizontal: 24,
+    paddingTop: 16,
+    paddingBottom: 64,
+  },
+  header: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    justifyContent: "space-between",
+    marginBottom: 24,
+  },
+  headerTitle: {
+    fontFamily: Q.font.displayMedium,
+    fontSize: 28,
+    lineHeight: 32,
+    color: Q.accent.brass,
+  },
+  headerSubtitle: {
+    fontFamily: Q.font.sansRegular,
+    fontSize: 13,
+    color: Q.color.mute,
+  },
+  headlineSection: {
+    marginBottom: 28,
+  },
+  headlineTitleRow: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  headlineTitle: {
+    fontFamily: Q.font.displayMedium,
+    fontSize: 22,
+    lineHeight: 26,
+    color: Q.color.ink,
+    flexShrink: 1,
+  },
+  headlineSentence: {
+    fontFamily: Q.font.sansRegular,
+    fontSize: 14,
+    color: Q.color.mute,
+    marginTop: 6,
+    marginBottom: 12,
+  },
+  headlineMeta: {
+    fontFamily: Q.font.sansRegular,
+    fontSize: 12,
+    color: Q.color.mute,
+    marginTop: -8,
+    marginBottom: 12,
+  },
+  progressTrack: {
+    height: 3,
+    backgroundColor: Q.color.line,
+    borderRadius: 1.5,
+    position: "relative",
+  },
+  progressBar: {
+    height: 3,
+    backgroundColor: Q.accent.brass,
+    borderRadius: 1.5,
+  },
+  progressTick: {
+    position: "absolute",
+    right: 0,
+    top: -3,
+    width: 2,
+    height: 9,
+    backgroundColor: Q.color.ink,
+  },
+  section: {
+    marginBottom: 32,
+  },
+  sectionHeaderRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 12,
+  },
+  sectionLabel: {
+    fontFamily: Q.font.sansMedium,
+    fontSize: 13,
+    color: Q.color.mute,
+  },
+  actionText: {
+    fontFamily: Q.font.sansMedium,
+    fontSize: 13,
+    color: Q.color.ink,
+  },
+  findingsList: {
+    gap: 16,
+    marginTop: 8,
+  },
+  findingCard: {
+    borderBottomWidth: 1,
+    borderColor: Q.color.line,
+    paddingBottom: 12,
+  },
+  findingSentence: {
+    fontFamily: Q.font.sansMedium,
+    fontSize: 16,
+    lineHeight: 22,
+    color: Q.color.ink,
+    fontWeight: "500",
+  },
+  findingEvidence: {
+    fontFamily: Q.font.sansRegular,
+    fontSize: 13,
+    color: Q.color.mute,
+    marginTop: 4,
+  },
+  findingActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 16,
+    marginTop: 8,
+  },
+  dismissText: {
+    fontFamily: Q.font.sansRegular,
+    fontSize: 13,
+    color: Q.color.mute,
+  },
+  periodTabs: {
+    flexDirection: "row",
+    gap: 12,
+  },
+  periodTabText: {
+    fontFamily: Q.font.sansRegular,
+    fontSize: 13,
+    color: Q.color.mute,
+  },
+  periodTabTextSelected: {
+    fontFamily: Q.font.sansMedium,
+    color: Q.color.ink,
+    fontWeight: "500",
+  },
+  numbersTable: {
+    marginTop: 4,
+  },
+  consistencyBlock: {
+    marginTop: 24,
+  },
+  blockLabel: {
+    fontFamily: Q.font.sansMedium,
+    fontSize: 13,
+    color: Q.color.ink,
+    fontWeight: "500",
+  },
+  blockCaption: {
+    fontFamily: Q.font.sansRegular,
+    fontSize: 12,
+    color: Q.color.mute,
+    marginTop: 2,
+  },
+  heatmapWrap: {
+    marginTop: 12,
+  },
+  monthlyBlock: {
+    marginTop: 24,
+  },
+  numberRow: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    justifyContent: "space-between",
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderColor: Q.color.line,
+  },
+  numberLabel: {
+    fontFamily: Q.font.sansRegular,
+    fontSize: 14,
+    color: Q.color.mute,
+  },
+  numberRight: {
+    alignItems: "flex-end",
+  },
+  numberValue: {
+    fontFamily: Q.font.sansMedium,
+    fontSize: 15,
+    color: Q.color.ink,
+    fontWeight: "500",
+  },
+  numberDiff: {
+    fontFamily: Q.font.sansRegular,
+    fontSize: 12,
+    color: Q.color.mute,
+    marginTop: 2,
+  },
+  timelineList: {
+    borderLeftWidth: 1,
+    borderLeftColor: Q.color.line,
+    paddingLeft: 16,
+    marginLeft: 6,
+    marginTop: 12,
+    gap: 20,
+  },
+  timelineItem: {
+    position: "relative",
+  },
+  markerDot: {
+    position: "absolute",
+    left: -20,
+    top: 4,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: Q.accent.brass,
+  },
+  markerBody: {},
+  markerHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "baseline",
+  },
+  markerTitle: {
+    fontFamily: Q.font.sansMedium,
+    fontSize: 14,
+    color: Q.color.ink,
+    fontWeight: "500",
+  },
+  markerDate: {
+    fontFamily: Q.font.sansRegular,
+    fontSize: 12,
+    color: Q.color.mute,
+  },
+  markerSummary: {
+    fontFamily: Q.font.sansRegular,
+    fontSize: 13,
+    color: Q.color.mute,
+    marginTop: 2,
+  },
+  emptyContainer: {
+    flex: 1,
+    paddingTop: 80,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  emptyText: {
+    fontFamily: Q.font.sansRegular,
+    fontSize: 15,
+    color: Q.color.mute,
+    textAlign: "center",
+  },
+});

@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { AppState, type AppStateStatus } from "react-native";
+import { Alert, AppState, type AppStateStatus } from "react-native";
 
 import { TodayView } from "@/components/nutrition/today-view";
 import { useFoodLogger, type FoodLogger } from "@/hooks/use-food-logger";
@@ -168,6 +168,7 @@ function makeActions() {
     logDraft: ok(),
     logSaved: ok(),
     repeatInto: ok(),
+    copySelected: ok(),
     setFeel: ok(),
     addCardio: ok(),
     removeCardio: ok(),
@@ -318,7 +319,7 @@ describe("Nourish TodayView day handling", () => {
     expect(view.actions.addCardio).toHaveBeenLastCalledWith("2026-10-05", expect.anything());
 
     // Feel and cardio removal act on what is on screen: the new day's entries.
-    view.press("Good");
+    view.press("Just right");
     expect(view.actions.setFeel).toHaveBeenLastCalledWith("2026-10-05", "occasion-b", 2);
     view.press("Remove Run");
     expect(view.actions.removeCardio).toHaveBeenLastCalledWith("2026-10-05", "run-1");
@@ -352,13 +353,21 @@ describe("Nourish TodayView day handling", () => {
     await run(() => mockUi.cardioSave!({ name: "Walk", detail: "", minutes: 10, kcal: 50 }));
     expect(view.actions.addCardio).toHaveBeenLastCalledWith("2026-10-05", expect.anything());
 
-    // "Repeat yesterday" copies the day before the day it lands on.
+    // "Repeat yesterday" previews copying the day before the day it lands on.
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
     view.press("Repeat yesterday");
 
-    const [source, target] = lastCall(view.actions.repeatInto as jest.Mock) as [Meal[], string];
+    expect(alertSpy).toHaveBeenCalled();
+    const [title, , buttons] = alertSpy.mock.calls[alertSpy.mock.calls.length - 1]!;
+    expect(title).toContain("2026-10-05");
+    const copyBtn = buttons?.find((b) => b.text === "Copy meals");
+    copyBtn?.onPress?.();
+
+    const [source, target] = lastCall(view.actions.copySelected as jest.Mock) as [Meal[], string];
 
     expect(target).toBe("2026-10-05");
     expect(source.map((meal) => meal.id)).toEqual(["a"]);
+    alertSpy.mockRestore();
   });
 
   it("5. a deliberately selected past day stays pinned across the rollover", async () => {
@@ -550,21 +559,16 @@ describe("useFoodLogger date/time context", () => {
 
   it("10e. an offline/unreadable lookup opens the manual sheet with the same snapshot", async () => {
     jumpClock(LATE_EVENING);
-    (resolveLogText as jest.Mock).mockResolvedValue({
-      status: "manual",
-      name: "Dal",
-      reason: "unreadable",
-    });
-    (resolveStaged as jest.Mock).mockResolvedValue({
-      status: "manual",
-      name: "Dal",
-      reason: "unreadable",
-    });
-
     const { logger } = mountLogger({ dayKey: "2026-10-04" });
 
-    await run(() => logger().submit("dal"));
-    expect(logger().manual).toMatchObject({ name: "Dal", dayKey: "2026-10-04", at: "23:58" });
+    // Exercise the real production path (no mock-only branch in useFoodLogger):
+    // an unknown food while offline opens the manual sheet with the snapshotted day/time.
+    await run(() => logger().submit("totallyunknownxyzdish"));
+    expect(logger().manual).toMatchObject({
+      name: "totallyunknownxyzdish",
+      dayKey: "2026-10-04",
+      at: "23:58",
+    });
   });
 
   it("10f. confirming uses the snapshot even if the hook's day input moves on", async () => {
@@ -580,5 +584,36 @@ describe("useFoodLogger date/time context", () => {
       dayKey: "2026-10-04",
       at: "23:58",
     });
+  });
+});
+
+describe("Recent food shortcuts", () => {
+  it("opens a review without estimating or saving, then saves the chosen portion", async () => {
+    const view = mountToday();
+    view.press("Log again: Dal, 1 serving");
+    expect(view.actions.logDraft).not.toHaveBeenCalled();
+    expect(resolveStaged).not.toHaveBeenCalled();
+    expect(mockUi.logger!.review).toMatchObject({
+      dayKey: "2026-10-04", items: [{ name: "Dal", calories: 200, multiplier: 1, source: "recent" }],
+    });
+    act(() => mockUi.logger!.setReview((review) => review && ({
+      ...review, items: review.items.map((item) => ({ ...item, multiplier: 2 })),
+    })));
+    jumpClock(AFTER_MIDNIGHT);
+    await run(() => mockUi.logger!.confirm());
+    expect(view.actions.logDraft).toHaveBeenCalledWith(expect.objectContaining({
+      dayKey: "2026-10-04", items: [expect.objectContaining({ name: "Dal", multiplier: 2 })],
+    }));
+  });
+
+  it("keeps recent food review available after a failed save and allows cancellation", async () => {
+    const view = mountToday();
+    view.actions.logDraft.mockResolvedValue(false);
+    view.press("Log again: Rice, 1 serving");
+    await run(() => mockUi.logger!.confirm());
+    expect(mockUi.logger!.review?.items[0]?.name).toBe("Rice");
+    act(() => mockUi.logger!.setReview(null));
+    expect(mockUi.logger!.review).toBeNull();
+    expect(view.actions.logDraft).toHaveBeenCalledTimes(1);
   });
 });

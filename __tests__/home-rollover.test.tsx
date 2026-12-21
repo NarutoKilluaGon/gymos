@@ -98,8 +98,10 @@ jest.mock("@/components/ui/fade-in", () => ({
 }));
 jest.mock("@/components/dashboard/supplement-log-sheet", () => ({ SupplementLogSheet: () => null }));
 jest.mock("@/components/dashboard/greeting", () => ({ Greeting: () => null }));
-jest.mock("@/components/dashboard/north-star-card", () => ({ NorthStarCard: () => null }));
-jest.mock("@/components/dashboard/north-star-setup-card", () => ({ NorthStarSetupCard: () => null }));
+jest.mock("@/components/dashboard/north-star-setup-card", () => ({
+  NorthStarSetupCard: () => null,
+  NorthStarEditorSheet: () => null,
+}));
 jest.mock("@/components/fab/gym-fab", () => ({ GymFAB: () => null }));
 
 jest.mock("@/storage/repositories/journal", () => ({ addJournalEntry: jest.fn() }));

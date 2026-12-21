@@ -18,6 +18,7 @@ import {
   replaceRecipe,
   type SavedFood,
 } from "@/storage/repositories/saved-foods";
+import { reopenDayAsPartial } from "@/storage/repositories/nourish-day-status";
 import {
   NUTRIENT_KEYS,
   pickMicronutrients,
@@ -86,12 +87,22 @@ export function draftToNewMeal(
     qty: scaledQty(item.qty, item.multiplier),
     confidence: item.confidence,
     timestamp,
+    ...(item.provenance ? { provenance: item.provenance } : {}),
+    ...(item.basis ? { basis: item.basis } : {}),
+    ...(item.recipeId ? { recipeId: item.recipeId } : {}),
+    ...(typeof item.recipeVersion === "number"
+      ? { recipeVersion: item.recipeVersion }
+      : {}),
+    ...(item.nutrientCoverage
+      ? { nutrientCoverage: item.nutrientCoverage }
+      : {}),
   };
 }
 
 /** Save confirmed items as diary entries and remember them as usual
  *  foods. Entries are written first; remembering is best-effort so a
- *  failure there never loses the log. */
+ *  failure there never loses the log. Any food addition reopens the day
+ *  as partial until the user confirms it complete again. */
 export async function saveDraft(input: {
   items: readonly DraftItem[];
   slot: MealSlot;
@@ -103,6 +114,7 @@ export async function saveDraft(input: {
   const saved = await addMeals(
     input.items.map((item) => draftToNewMeal(item, input.slot, timestamp)),
   );
+  await reopenDayAsPartial(input.dayKey).catch(() => undefined);
 
   try {
     await rememberFoods(
@@ -122,6 +134,16 @@ export async function saveDraft(input: {
           name: item.name,
           qty: scaledQty(item.qty, item.multiplier),
           ...scaled,
+          confidence: item.confidence,
+          ...(item.provenance ? { provenance: item.provenance } : {}),
+          ...(item.basis ? { basis: item.basis } : {}),
+          ...(item.recipeId ? { recipeGroupId: item.recipeId } : {}),
+          ...(typeof item.recipeVersion === "number"
+            ? { recipeVersion: item.recipeVersion }
+            : {}),
+          ...(item.nutrientCoverage
+            ? { nutrientCoverage: item.nutrientCoverage }
+            : {}),
         };
       }),
     );
@@ -172,6 +194,105 @@ export function scaleEntryPatch(
   };
 }
 
+export type RepeatMealPreviewItem = {
+  meal: Meal;
+  destinationDayKey: string;
+  slot: MealSlot;
+  qty: string;
+  isPossibleDuplicate: boolean;
+};
+
+/**
+ * Preview copying selected meals to `toKey`.
+ * Shows destination day, quantities, and possible duplicates.
+ * Never marks the destination day complete.
+ */
+export function previewRepeatDayMeals(
+  sourceMeals: readonly Meal[],
+  existingDestinationMeals: readonly Meal[],
+  toKey: string,
+): RepeatMealPreviewItem[] {
+  const existingKeys = new Set(
+    existingDestinationMeals.map((m) =>
+      `${m.name.trim().toLocaleLowerCase()}|${slotOfMeal(m)}`,
+    ),
+  );
+
+  return sourceMeals.map((meal) => {
+    const slot = slotOfMeal(meal);
+    const dupKey = `${meal.name.trim().toLocaleLowerCase()}|${slot}`;
+    return {
+      meal,
+      destinationDayKey: toKey,
+      slot,
+      qty: meal.qty ?? "1 serving",
+      isPossibleDuplicate: existingKeys.has(dupKey),
+    };
+  });
+}
+
+/**
+ * Copy only selected meals to another day, preserving slots and confidence.
+ * Explicitly reopens/leaves the destination day as `partial` (never marks it complete).
+ */
+export async function copySelectedMeals(
+  selectedMeals: readonly Meal[],
+  toKey: string,
+): Promise<Meal[]> {
+  if (selectedMeals.length === 0) return [];
+  const created = await repeatDay(selectedMeals, toKey);
+  await reopenDayAsPartial(toKey);
+  return created;
+}
+
+/**
+ * Save a personal household portion (e.g. "My katori") for future logging.
+ * Stores known grams/ml when provided, otherwise marks it as an estimated serving.
+ * Editing a personal portion affects future uses only — never past diary entries.
+ */
+export async function savePersonalPortion(input: {
+  name: string;
+  label: string;
+  servingMassG?: number;
+  servingVolumeMl?: number;
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  confidence?: number;
+}): Promise<SavedFood> {
+  const hasMeasure =
+    (typeof input.servingMassG === "number" && input.servingMassG > 0) ||
+    (typeof input.servingVolumeMl === "number" && input.servingVolumeMl > 0);
+
+  return addSavedFood(
+    input.name.trim(),
+    {
+      calories: input.calories,
+      protein: input.protein,
+      carbs: input.carbs,
+      fat: input.fat,
+    },
+    undefined,
+    {
+      qty: input.label.trim() || "1 serving",
+      basis: {
+        kind: "per_serving",
+        label: input.label.trim() || "1 serving",
+        ...(input.servingMassG ? { servingMassG: input.servingMassG } : {}),
+        ...(input.servingVolumeMl
+          ? { servingVolumeMl: input.servingVolumeMl }
+          : {}),
+      },
+      confidence: input.confidence ?? (hasMeasure ? 0.85 : 0.6),
+      provenance: {
+        category: "user_entered",
+        portionQuality: hasMeasure ? "measured_serving" : "user_estimate",
+      },
+    },
+  );
+}
+
 /** Copy one day's entries onto another day, keeping slots and times. */
 export async function repeatDay(
   sourceMeals: readonly Meal[],
@@ -187,6 +308,15 @@ export async function repeatDay(
       ...(meal.qty ? { qty: meal.qty } : {}),
       ...(typeof meal.confidence === "number"
         ? { confidence: meal.confidence }
+        : {}),
+      ...(meal.provenance ? { provenance: meal.provenance } : {}),
+      ...(meal.basis ? { basis: meal.basis } : {}),
+      ...(meal.recipeId ? { recipeId: meal.recipeId } : {}),
+      ...(typeof meal.recipeVersion === "number"
+        ? { recipeVersion: meal.recipeVersion }
+        : {}),
+      ...(meal.nutrientCoverage
+        ? { nutrientCoverage: meal.nutrientCoverage }
         : {}),
       timestamp: timestampForKey(
         toKey,
@@ -287,7 +417,11 @@ export async function logSavedMeal(
       ? `${mult} servings`
       : undefined;
 
-  return addMeals([
+  const recipeId = saved.recipe
+    ? (saved.recipeGroupId ?? saved.id)
+    : undefined;
+
+  const created = await addMeals([
     {
       name: saved.name,
       macros: scaleNutrients(
@@ -302,17 +436,39 @@ export async function logSavedMeal(
       ),
       slot,
       ...(qty ? { qty } : {}),
-      confidence: 0.9,
+      // Preserve saved confidence, provenance, basis, recipe reference & coverage;
+      // never upgrade an estimate to 0.9.
+      ...(typeof saved.confidence === "number" && Number.isFinite(saved.confidence)
+        ? { confidence: saved.confidence }
+        : {}),
+      ...(saved.provenance ? { provenance: saved.provenance } : {}),
+      ...(saved.basis ? { basis: saved.basis } : {}),
+      ...(recipeId ? { recipeId } : {}),
+      ...(typeof saved.recipeVersion === "number"
+        ? { recipeVersion: saved.recipeVersion }
+        : {}),
+      ...(saved.nutrientCoverage
+        ? { nutrientCoverage: saved.nutrientCoverage }
+        : {}),
       timestamp,
     },
   ]);
+  await reopenDayAsPartial(dayKey).catch(() => undefined);
+  return created;
 }
 
 /** Per-serving nutrition for a recipe's resolved ingredients. */
 export function recipePerServing(
   items: readonly DraftItem[],
   servings: number,
-): Omit<DraftItem, "name" | "qty" | "multiplier" | "source"> {
+): Omit<DraftItem, "name" | "qty" | "multiplier" | "source"> & {
+  provenance: {
+    category: "recipe_calculation" | "ai_estimate";
+    assumptions?: string[];
+    portionQuality: "user_estimate" | "unknown";
+  };
+  nutrientCoverage: Partial<Record<import("@/types/gymos").MicronutrientKey, "known" | "unknown" | "partial">>;
+} {
   const safeServings = servings > 0 ? servings : 1;
   const totals = computeMealTotals(
     items.map((item) => ({
@@ -339,27 +495,76 @@ export function recipePerServing(
     }
   }
 
+  // Track nutrient coverage per micronutrient across ingredients (never turn missing into 0).
+  const nutrientCoverage: Partial<Record<import("@/types/gymos").MicronutrientKey, "known" | "unknown" | "partial">> = {};
+  for (const key of NUTRIENT_KEYS) {
+    if (key === "calories" || key === "protein" || key === "carbs" || key === "fat") continue;
+    const presentCount = items.filter(
+      (item) => typeof item[key] === "number" && Number.isFinite(item[key]),
+    ).length;
+    if (presentCount === 0) {
+      nutrientCoverage[key] = "unknown";
+    } else if (presentCount < items.length) {
+      nutrientCoverage[key] = "partial";
+    } else {
+      nutrientCoverage[key] = "known";
+    }
+  }
+
+  const hasEstimatedIngredient = items.some(
+    (item) => item.source === "ai" || item.confidence < 0.8,
+  );
+  const minConfidence =
+    items.length > 0
+      ? Math.min(0.85, ...items.map((item) => item.confidence))
+      : 0;
+
   return {
     calories: 0,
     protein: 0,
     carbs: 0,
     fat: 0,
     ...perServing,
-    confidence: Math.min(0.85, ...items.map((item) => item.confidence)),
+    confidence: minConfidence,
+    provenance: {
+      category: hasEstimatedIngredient ? "ai_estimate" : "recipe_calculation",
+      ...(hasEstimatedIngredient
+        ? { assumptions: ["Estimated recipe (contains estimated ingredients)"] }
+        : {}),
+      portionQuality: "unknown",
+    },
+    nutrientCoverage,
   };
 }
 
-/** Save (or replace) a recipe as a per-serving saved food with ingredients stored. */
+/** Save (or replace) a recipe as a versioned per-serving saved food with
+ *  ingredients, derived confidence, provenance, and nutrient coverage preserved. */
 export async function saveRecipe(
   name: string,
   items: readonly DraftItem[],
   servings: number,
+  options?: { cookedWeightG?: number },
 ): Promise<SavedFood> {
-  const { confidence, ...nutrition } = recipePerServing(items, servings);
-
-  void confidence;
+  const { confidence, provenance, nutrientCoverage, ...nutrition } =
+    recipePerServing(items, servings);
 
   // One atomic repository operation: a failed save keeps the old recipe.
-  return replaceRecipe(name, nutrition, items, servings);
+  return replaceRecipe(name, nutrition, items, servings, {
+    confidence,
+    provenance,
+    nutrientCoverage,
+    ...(options?.cookedWeightG !== undefined && options.cookedWeightG > 0
+      ? {
+          cookedWeightG: options.cookedWeightG,
+          basis: {
+            kind: "per_serving",
+            servingMassG:
+              servings > 0 ? options.cookedWeightG / servings : options.cookedWeightG,
+            label: "1 serving (cooked)",
+            state: "cooked",
+          },
+        }
+      : {}),
+  });
 }
 

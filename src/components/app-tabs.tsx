@@ -13,17 +13,18 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Q } from "@/constants/quiet";
 
 export type QuietTabConfig = {
-  name: "index" | "workouts" | "nutrition" | "hub";
-  href: "/" | "/workouts" | "/nutrition" | "/hub";
+  name: "index" | "workouts" | "nutrition" | "compass" | "hub";
+  href: "/" | "/workouts" | "/nutrition" | "/compass" | "/hub";
   label: string;
   accent: string;
 };
 
 export const QUIET_NAVIGATION_TABS: readonly QuietTabConfig[] = [
-  { name: "index", href: "/", label: "Home", accent: Q.accent.brass },
+  { name: "index", href: "/", label: "Home", accent: Q.color.ink },
   { name: "workouts", href: "/workouts", label: "Forge", accent: Q.accent.ember },
   { name: "nutrition", href: "/nutrition", label: "Nourish", accent: Q.accent.sage },
-  { name: "hub", href: "/hub", label: "Hub", accent: Q.accent.brass },
+  { name: "compass", href: "/compass", label: "Compass", accent: Q.accent.brass },
+  { name: "hub", href: "/hub", label: "Hub", accent: Q.color.mute },
 ] as const;
 
 export default function AppTabs() {
@@ -78,6 +79,8 @@ function QuietTabTriggerButton({
           styles.tabLabel,
           isFocused ? styles.tabLabelFocused : styles.tabLabelUnfocused,
         ]}
+        numberOfLines={1}
+        adjustsFontSizeToFit
       >
         {label}
       </Text>
@@ -137,7 +140,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   tabLabel: {
-    fontSize: 14,
+    fontSize: 12,
   },
   tabLabelUnfocused: {
     fontFamily: Q.font.sansMedium,

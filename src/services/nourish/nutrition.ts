@@ -4,6 +4,7 @@ import {
   type Micronutrients,
 } from "@/types/gymos";
 import type { NourishSettings, SplitKey } from "@/types/nourish";
+import { Q } from "@/constants/quiet";
 
 /** Confidence assumed for records saved before confidence existed. */
 export const DEFAULT_CONFIDENCE = 0.7;
@@ -67,16 +68,82 @@ export function totalsFor(meals: readonly Meal[]): DayTotals {
   return totals;
 }
 
+export type MicroCoverage = Record<
+  "fiber" | "sodium" | "calcium" | "iron",
+  "known" | "partial" | "unknown"
+>;
+
+/** Distinguish known zero from unknown and partial micronutrient coverage. */
+export function nutrientCoverageFor(meals: readonly Meal[]): MicroCoverage {
+  const keys = ["fiber", "sodium", "calcium", "iron"] as const;
+  const out = {} as MicroCoverage;
+
+  for (const key of keys) {
+    if (meals.length === 0) {
+      out[key] = "unknown";
+      continue;
+    }
+    const knownCount = meals.filter(
+      (meal) => typeof meal[key] === "number" && Number.isFinite(meal[key]),
+    ).length;
+    if (knownCount === 0) out[key] = "unknown";
+    else if (knownCount < meals.length) out[key] = "partial";
+    else out[key] = "known";
+  }
+
+  return out;
+}
+
 export type ConfidenceLabel = {
   color: string;
   label: "solid" | "estimate" | "rough guess";
 };
 
 export function confidenceLabel(confidence: number): ConfidenceLabel {
-  if (confidence >= 0.8) return { color: "#4c9a6a", label: "solid" };
-  if (confidence >= 0.5) return { color: "#d9a441", label: "estimate" };
+  if (confidence >= 0.8) return { color: Q.accent.sage, label: "solid" };
+  if (confidence >= 0.5) return { color: Q.accent.brass, label: "estimate" };
 
-  return { color: "#c8634b", label: "rough guess" };
+  return { color: Q.color.mute, label: "rough guess" };
+}
+
+/** Understandable qualitative label for a persisted food source category. */
+export function sourceDisplayLabel(
+  provenance?: { category?: string; portionQuality?: string } | null,
+): string {
+  const category = provenance?.category ?? "unknown";
+  const base = (() => {
+    switch (category) {
+      case "product_label":
+        return "Product label";
+      case "food_database":
+        return "Food database";
+      case "user_entered":
+        return "User entered";
+      case "recipe_calculation":
+        return "Recipe";
+      case "ai_estimate":
+        return "Estimated";
+      default:
+        return "Unknown";
+    }
+  })();
+
+  if (provenance?.portionQuality === "user_estimate" && category !== "ai_estimate") {
+    return `${base} · Estimated portion`;
+  }
+  return base;
+}
+
+/** Qualitative uncertainty indicator (replaces heuristic ± kcal claims). */
+export function qualitativeUncertainty(
+  confidence?: number,
+): "sourced" | "estimated" | "rough estimate" | "unknown" {
+  if (typeof confidence !== "number" || !Number.isFinite(confidence)) {
+    return "unknown";
+  }
+  if (confidence >= 0.8) return "sourced";
+  if (confidence >= 0.5) return "estimated";
+  return "rough estimate";
 }
 
 export function parseSplit(split: SplitKey): {

@@ -21,6 +21,7 @@ export type ModuleRowProps = {
   title: string;
   accent: string;
   subtitle: string;
+  detail?: string;
   action?: ModuleRowAction | React.ReactNode;
   progress?: {
     value: number;
@@ -38,6 +39,7 @@ export function ModuleRow({
   title,
   accent,
   subtitle,
+  detail,
   action,
   progress,
   onPress,
@@ -49,23 +51,34 @@ export function ModuleRow({
   const actionObj = isActionObj ? (action as ModuleRowAction) : null;
   const customActionNode = !isActionObj && action ? (action as React.ReactNode) : null;
 
+  const textContent = (
+    <View style={styles.textColumn}>
+      <View style={styles.titleRow}>
+        <View style={[styles.dot, { backgroundColor: accent }]} />
+        <Text style={styles.title}>{title}</Text>
+      </View>
+      <Text style={styles.subtitle}>{subtitle}</Text>
+      {detail ? <Text style={styles.detail}>{detail}</Text> : null}
+    </View>
+  );
+
   const content = (
     <View style={[styles.container, style]} testID={testID}>
       {/* Top row: Module Dot + Title, Subtitle, and Action Button */}
       <View style={styles.topRow}>
-        <View style={styles.textColumn}>
-          <View style={styles.titleRow}>
-            <View style={[styles.dot, { backgroundColor: accent }]} />
-            <Text style={styles.title}>{title}</Text>
-          </View>
-          <Text style={styles.subtitle}>{subtitle}</Text>
-        </View>
+        {onPress && action ? (
+          <PressableScale style={styles.textColumn} onPress={onPress} accessibilityRole="button" accessibilityLabel={`Open ${title}`}>
+            {textContent}
+          </PressableScale>
+        ) : textContent}
 
         {customActionNode}
 
         {actionObj && (
           <PressableScale
             onPress={actionObj.onPress}
+            accessibilityRole="button"
+            accessibilityLabel={actionObj.label}
             style={[
               styles.actionButton,
               actionObj.variant === "primary"
@@ -114,7 +127,7 @@ export function ModuleRow({
 
   if (onPress && !action) {
     return (
-      <PressableScale onPress={onPress}>
+      <PressableScale onPress={onPress} accessibilityRole="button" accessibilityLabel={`Open ${title}`}>
         {content}
       </PressableScale>
     );
@@ -134,6 +147,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
+    gap: 12,
   },
   textColumn: {
     flex: 1,
@@ -164,12 +178,22 @@ const styles = StyleSheet.create({
     marginLeft: 17, // indent past 8px dot + 9px gap
     fontVariant: ["tabular-nums"],
   },
+  detail: {
+    fontFamily: Q.font.sansRegular,
+    fontSize: 13,
+    lineHeight: 18,
+    color: Q.color.mute,
+    marginTop: 4,
+    marginLeft: 17,
+    fontVariant: ["tabular-nums"],
+  },
   actionButton: {
-    height: 38,
+    minHeight: 44,
     borderRadius: 11,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 14,
+    paddingVertical: 10,
   },
   actionPrimary: {
     backgroundColor: Q.color.ink,

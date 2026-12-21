@@ -12,6 +12,7 @@ import { hapticLight, hapticMedium } from "@/utils/haptics";
 
 import { Font } from "@/constants/design";
 import { F } from "@/constants/forge-theme";
+import { Q } from "@/constants/quiet";
 import { NumberField } from "@/components/workouts/number-field";
 import { round1 } from "@/services/forge/load";
 import type { WorkoutSet } from "@/types/gymos";
@@ -226,11 +227,11 @@ const styles = StyleSheet.create({
   },
   badgeWarm: {
     borderColor: F.warm,
-    backgroundColor: "rgba(217, 164, 65, 0.15)",
+    backgroundColor: Q.color.warmGoldBg,
   },
   badgeFailure: {
     borderColor: F.bad,
-    backgroundColor: "rgba(209, 96, 74, 0.15)",
+    backgroundColor: Q.color.failureRedBg,
   },
   badgeText: {
     fontFamily: Font.sans,
@@ -275,10 +276,10 @@ const styles = StyleSheet.create({
     borderColor: F.acc,
   },
   rowHighlighted: {
-    backgroundColor: "rgba(217, 164, 65, 0.08)",
+    backgroundColor: Q.color.highlightGoldBg,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "rgba(217, 164, 65, 0.4)",
+    borderColor: Q.color.highlightGold,
     paddingHorizontal: 4,
   },
   checkHighlighted: {

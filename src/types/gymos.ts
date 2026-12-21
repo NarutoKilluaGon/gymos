@@ -1,4 +1,9 @@
-import type { LoadType } from "./forge";
+import type {
+  EquipmentContext,
+  LoadConvention,
+  LoadType,
+  MeasurementKind,
+} from "./forge";
 
 export type ID = string;
 
@@ -33,6 +38,20 @@ export type WorkoutSet = {
   warmup?: boolean;
   /** Whether this set was taken to muscular failure. */
   toFailure?: boolean;
+  /** Explicit duration in seconds for timed/distance sets (additive v2). */
+  durationSec?: number;
+  /** Explicit distance in meters for distance sets (additive v2). */
+  distanceM?: number;
+  /** Explicit assistance magnitude (always >= 0) for assisted sets. */
+  assistance?: number;
+  /** Explicit measurement kind captured at perform time. */
+  measurementKind?: MeasurementKind;
+  /** Explicit load convention captured at perform time. */
+  loadConvention?: LoadConvention;
+  /** Marks ambiguous legacy records without guessing their meaning. */
+  legacyMeaning?: "known" | "unknown";
+  /** Timestamp when this set was marked completed. */
+  completedAt?: Timestamp;
 };
 
 export type CardioActivity =
@@ -83,6 +102,14 @@ export type WorkoutExercise = {
   /** Load is body weight plus the set's (extra) weight. */
   bodyweight?: boolean;
   loadType?: LoadType;
+  /** Additive v2: measurement kind separated from equipment context. */
+  measurementKind?: MeasurementKind;
+  equipmentContext?: EquipmentContext;
+  loadConvention?: LoadConvention;
+  /** Original exercise when this block replaced pending sets mid-session. */
+  substitutedFromExerciseId?: ID;
+  substitutedFromName?: string;
+  legacyMeaning?: "known" | "unknown";
   note?: string;
   /** Coaching cue carried over from the plan. */
   tip?: string;
@@ -131,6 +158,9 @@ export type WorkoutSession = {
   /** Last time anything was edited; drives idle-time trimming. */
   lastActivityAt?: Timestamp;
   prs?: SessionPr[];
+  /** Additive v2 schema version and explicit local timezone offset (minutes). */
+  schemaVersion?: number;
+  timezoneOffsetMin?: number;
 };
 
 export type RoutineExercise = {
@@ -191,6 +221,65 @@ export type Micronutrients = {
  * manual values without a storage migration.
  */
 export type NutritionSource = "food-db" | "ai" | "manual";
+
+/** Persisted food source category (additive v2). */
+export type FoodSourceCategory =
+  | "product_label"
+  | "food_database"
+  | "user_entered"
+  | "recipe_calculation"
+  | "ai_estimate"
+  | "unknown";
+
+/** Portion measurement quality kept separate from nutrition source. */
+export type PortionQuality =
+  | "weighed"
+  | "measured_serving"
+  | "user_estimate"
+  | "unknown";
+
+export type NutritionBasisKind =
+  | "per_100g"
+  | "per_100ml"
+  | "per_serving"
+  | "unknown";
+
+export type FoodState = "raw" | "cooked" | "ready" | "unknown";
+
+export type NutritionBasis = {
+  kind: NutritionBasisKind;
+  servingMassG?: number;
+  servingVolumeMl?: number;
+  /** Food-specific household measures; never shared across different units. */
+  namedPortions?: { unit: string; massG?: number; volumeMl?: number }[];
+  label?: string;
+  state?: FoodState;
+};
+
+export type EatenPortion = {
+  amount: number;
+  unit: string;
+  massG?: number;
+  volumeMl?: number;
+  displayLabel?: string;
+  quality?: PortionQuality;
+};
+
+export type FoodProvenance = {
+  category: FoodSourceCategory;
+  sourceId?: string;
+  sourceVersion?: string;
+  assumptions?: string[];
+  userCorrected?: boolean;
+  portionQuality?: PortionQuality;
+  recordedAt?: Timestamp;
+};
+
+export type NutrientCoverageState = "known" | "unknown" | "partial";
+
+export type NutrientCoverageMap = Partial<
+  Record<MicronutrientKey, NutrientCoverageState>
+>;
 
 /** The four diary sections a logged food belongs to. */
 export const MEAL_SLOTS = [
@@ -300,6 +389,13 @@ export type MealFood = {
   /** Legacy per-food extras (pre-S6A). Never created; still summed on
    *  read and folded on review so stored nutrition is never lost. */
   additionals?: FoodAdditional[];
+  /** Additive v2: explicit provenance, portion basis, and recipe reference. */
+  provenance?: FoodProvenance;
+  portion?: EatenPortion;
+  basis?: NutritionBasis;
+  recipeId?: ID;
+  recipeVersion?: number;
+  nutrientCoverage?: NutrientCoverageMap;
 } & Micronutrients;
 
 export type Meal = {
@@ -325,13 +421,30 @@ export type Meal = {
    *  streak, export) only reads the flat totals, so meals saved before
    *  this field existed keep working unchanged. */
   foods?: MealFood[];
+  /** Additive v2: explicit local date, timezone offset, provenance, portion,
+   *  nutrition basis, recipe version reference, and nutrient coverage. */
+  date?: string;
+  timezoneOffsetMin?: number;
+  provenance?: FoodProvenance;
+  portion?: EatenPortion;
+  basis?: NutritionBasis;
+  recipeId?: ID;
+  recipeVersion?: number;
+  nutrientCoverage?: NutrientCoverageMap;
+  schemaVersion?: number;
 } & Micronutrients;
 
 export type SleepSession = {
   id: ID;
   startedAt: Timestamp;
   endedAt?: Timestamp;
+  /** Optional self-report, 1 (poor) to 5 (great). Never inferred. */
+  quality?: 1 | 2 | 3 | 4 | 5;
+  /** Optional: did you wake feeling rested? */
+  rested?: boolean;
 };
+
+export type MeasurementSide = "left" | "right" | "bilateral";
 
 export type Measurement = {
   id: ID;
@@ -339,6 +452,9 @@ export type Measurement = {
   value: number;
   unit: MeasurementUnit;
   timestamp: Timestamp;
+  /** Local day measured. timestamp remains the entry's creation time. */
+  date?: string;
+  side?: MeasurementSide;
 };
 
 export type JournalEntry = {
@@ -355,6 +471,18 @@ export type GoalType =
   | "maintainWeight"
   | "improveEndurance";
 
+export type StructuredNorthStarMetric = {
+  kind: "measurement" | "lift" | "custom";
+  key: string;
+  targetValue: number;
+  unit: string;
+};
+
+/** Which way the goal moves a measurement. "maintain" holds a band.
+ *  Absent on goals saved before this field existed — readers fall back to
+ *  `goalType === "loseWeight" ? "down" : "up"`. */
+export type GoalDirection = "down" | "up" | "maintain";
+
 export type NorthStar = {
   title: string;
   why: string;
@@ -363,6 +491,12 @@ export type NorthStar = {
   metric?: MeasurementType;
   targetValue?: number;
   unit?: MeasurementUnit;
+  structuredMetric?: StructuredNorthStarMetric;
+  /** The reading the goal started from, captured when it was saved. Progress
+   *  is measured from here, so a goal set mid-journey does not read as 0 %. */
+  baseline?: number;
+  /** Direction of travel. Absent reads as "up" (except loseWeight → "down"). */
+  direction?: GoalDirection;
 };
 
 export type PersonalRecord = {
@@ -373,6 +507,8 @@ export type PersonalRecord = {
   timestamp: Timestamp;
 };
 
+export type PhotoKind = "front" | "side" | "back" | "custom" | "workout";
+
 export type ProgressPhoto = {
   id: ID;
   /** file:// URI of the copy stored in the app's documents directory. */
@@ -381,6 +517,9 @@ export type ProgressPhoto = {
   date: string;
   timestamp: Timestamp;
   note?: string;
+  kind?: PhotoKind;
+  pose?: string;
+  sessionId?: string;
 };
 
 export type DailyActivity = {

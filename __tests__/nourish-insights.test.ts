@@ -25,7 +25,6 @@ import {
 import { buildWeeklyRead } from "@/services/nourish/weekly-read";
 import {
   fromKg,
-  suggestCalorieAdjustment,
   toKg,
   weeklySlope,
   weightPoints,
@@ -151,20 +150,37 @@ describe("weight", () => {
     expect(fromKg(100, "lb")).toBeCloseTo(220.46, 1);
   });
 
-  it("needs a week of data for a trend", () => {
-    expect(
-      weeklySlope(weightPoints([m("2026-03-01", 80), m("2026-03-05", 79)])),
-    ).toBeNull();
-    expect(
-      weeklySlope(weightPoints([m("2026-03-01", 80), m("2026-03-15", 79)])),
-    ).toBeCloseTo(-0.5, 5);
+  const trendPoints = () => weightPoints([0, 3, 6, 9, 12, 14].map((day) =>
+    m(addDaysToKey("2026-03-01", day), 80 - day / 14),
+  ));
+
+  it("needs six distinct dates across at least two weeks", () => {
+    expect(weeklySlope(weightPoints([m("2026-03-01", 80), m(TODAY, 79)]), TODAY)).toBeNull();
+    expect(weeklySlope(trendPoints().slice(1), TODAY)).toBeNull();
+    expect(weeklySlope(weightPoints([0, 1, 2, 3, 4, 5].map((d) => m(addDaysToKey(TODAY, -d), 80))), TODAY)).toBeNull();
+    expect(weeklySlope(trendPoints(), TODAY)).toBeCloseTo(-0.5, 5);
   });
 
-  it("suggests calories in 50 kcal steps with a dead band", () => {
-    expect(suggestCalorieAdjustment(0.25, 0.2)).toBe(0);
-    expect(suggestCalorieAdjustment(0.25, -0.25)).toBe(550);
-    expect(suggestCalorieAdjustment(-0.5, 0)).toBe(-550);
+  it("uses the whole trend when the last reading is unusual", () => {
+    const points = trendPoints();
+    points[points.length - 1]!.kg = 85;
+    expect(weeklySlope(points, TODAY)).toBeCloseTo(-0.5, 5);
+    expect(weeklySlope([...points].reverse(), TODAY)).toBeCloseTo(-0.5, 5);
   });
+
+  it("does not present old data as a current trend", () => {
+    expect(weeklySlope(trendPoints(), "2026-03-22")).toBeNull();
+    expect(weeklySlope(trendPoints(), "2026-04-15")).toBeNull();
+    expect(weeklySlope(trendPoints(), "invalid")).toBeNull();
+  });
+
+  it("ignores future and invalid readings and counts duplicate dates once", () => {
+    const points = trendPoints();
+    const extra = weightPoints([m("2026-03-16", 200), m("2026-02-01", 200)]);
+    expect(weeklySlope([...points, ...extra, { key: TODAY, kg: NaN, id: "bad" }], TODAY)).toBeCloseTo(-0.5, 5);
+    expect(weeklySlope(Array(6).fill(points[0]), TODAY)).toBeNull();
+  });
+
 });
 
 describe("targets", () => {
@@ -270,9 +286,15 @@ describe("suggestions", () => {
 describe("weekly read", () => {
   const build = (meals: Meal[], extra: Partial<Parameters<typeof buildWeeklyRead>[0]> = {}) => {
     const records = buildRecords(meals, {}, {});
+    const statusMap = Object.fromEntries(
+      [...records.keys()].map((key) => [
+        key,
+        { status: "complete" as const, updatedAt: `${key}T22:00:00Z`, confirmedAt: `${key}T22:00:00Z` },
+      ]),
+    );
 
     return buildWeeklyRead({
-      days: recentDays(14, TODAY, records, settings),
+      days: recentDays(14, TODAY, records, settings, statusMap),
       settings: { kcal: 2000, protein: 120, weeklyRate: 0 },
       weightSlope: null,
       ...extra,
@@ -287,7 +309,7 @@ describe("weekly read", () => {
     expect(read.basedOnDays).toBe(1);
   });
 
-  it("names the protein gap and the weakest meal", () => {
+  it("asks users to review incomplete protein logs", () => {
     const meals = [0, 1, 2, 3].flatMap((back) => {
       const day = addDaysToKey(TODAY, -back);
 
@@ -303,6 +325,7 @@ describe("weekly read", () => {
     expect(read.actions[0]?.do).toContain("Snacks");
     expect(read.actions[0]?.why).toContain("95g");
     expect(read.actions[0]?.why).toContain("120g target");
+    expect(read.actions[0]?.why).toContain("Check for missing entries");
   });
 
   it("reports on-target protein as a note, not an action", () => {
@@ -312,16 +335,18 @@ describe("weekly read", () => {
     const read = build(meals);
 
     expect(read.actions.some((a) => a.do.includes("protein"))).toBe(false);
-    expect(read.summary).toContain("Protein is on target");
+    expect(read.summary).toContain("Logged protein averages 130g");
   });
 
-  it("surfaces a weight-trend calorie change first", () => {
+  it("reports weight as an observation without prescribing a calorie change", () => {
     const meals = [0, 1, 2].map((back) =>
       meal(addDaysToKey(TODAY, -back), "13:00", { protein: 130 }),
     );
     const read = build(meals, { weightSlope: 0.6 });
 
-    expect(read.actions[0]?.do).toBe("Change your calorie target by -650 kcal a day");
+    expect(read.actions).toEqual([]);
+    expect(read.summary).toContain("+0.60 kg/week");
+    expect(read.summary).toContain("may be incomplete");
   });
 
   it("suggests lightening a slot when frequently rated Too full", () => {
@@ -339,8 +364,14 @@ describe("weekly read", () => {
       [addDaysToKey(TODAY, -3)]: { Lunch: 3 as const },
     };
     const records = buildRecords(meals, feel, {});
+    const statusMap = Object.fromEntries(
+      [...records.keys()].map((key) => [
+        key,
+        { status: "complete" as const, updatedAt: `${key}T22:00:00Z`, confirmedAt: `${key}T22:00:00Z` },
+      ]),
+    );
     const read = buildWeeklyRead({
-      days: recentDays(14, TODAY, records, settings),
+      days: recentDays(14, TODAY, records, settings, statusMap),
       settings: { kcal: 2000, protein: 30, weeklyRate: 0 },
       weightSlope: null,
     });

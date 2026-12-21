@@ -5,9 +5,15 @@ import { ChangeLogSheet } from "@/components/nutrition/more-sheets";
 import { Button, Field, Label, NCard, Seg, tap } from "@/components/nutrition/nourish-ui";
 import { N, NRadius } from "@/constants/nourish-theme";
 import type { useNourish } from "@/hooks/use-nourish";
-import { dayTitle } from "@/services/nourish/format";
-import { CARDIO_RETURNS, SPLITS, describeChanges } from "@/services/nourish/targets";
+import {
+  CARDIO_RETURNS,
+  SPLITS,
+  clampCalories,
+  clampWeeklyRate,
+  describeChanges,
+} from "@/services/nourish/targets";
 import { fromKg, toKg } from "@/services/nourish/weight";
+import { dayTitle } from "@/services/nourish/format";
 import type { NourishSettings } from "@/types/nourish";
 import { dateKeyFromTimestamp, getTodayKey } from "@/utils/date";
 import { showToast } from "@/utils/toast";
@@ -69,26 +75,27 @@ function MeForm({
   const todayKey = getTodayKey();
 
   function save() {
-    const nextKcal = Math.round(Number(kcal));
+    let nextKcal = Math.round(Number(kcal));
     const nextProtein = Math.round(Number(protein));
-    const nextRate = toKg(Number(rate), weightUnit);
+    let nextRate = toKg(Number(rate), weightUnit);
 
-    if (!(nextKcal >= 800 && nextKcal <= 8000)) {
-      showToast("Calories should be between 800 and 8000");
-
-      return;
+    const kcalResult = clampCalories(nextKcal);
+    if (kcalResult.clamped) {
+      nextKcal = kcalResult.kcal;
+      setKcal(String(nextKcal));
+      showToast(kcalResult.message ?? "Capped at 1,200 kcal for safety.");
     }
 
     if (!(nextProtein >= 20 && nextProtein <= 500)) {
       showToast("Protein should be between 20 and 500 g");
-
       return;
     }
 
-    if (!Number.isFinite(nextRate) || Math.abs(nextRate) > 2) {
-      showToast("Weekly weight change should be within ±2 kg");
-
-      return;
+    const rateResult = clampWeeklyRate(nextRate, settings.fallbackWeightKg);
+    if (rateResult.clamped) {
+      nextRate = rateResult.rateKg;
+      setRate(String(Math.round(fromKg(nextRate, weightUnit) * 100) / 100));
+      showToast(rateResult.message ?? "Weekly weight change rate clamped for safety.");
     }
 
     const patch: Partial<NourishSettings> = {

@@ -6,6 +6,7 @@ import { Button, Field, Label, Pill, Sheet } from "@/components/nutrition/nouris
 import { N, NRadius } from "@/constants/nourish-theme";
 import { clock, parseClock, type FoodLogger } from "@/hooks/use-food-logger";
 import { FoodItemCard } from "@/components/nutrition/food-item-card";
+import type { ConversionPromptInfo } from "@/services/nourish/resolve-log";
 import { slotForTime } from "@/services/nourish/slots";
 import { MEAL_SLOTS, type Meal, type MealSlot } from "@/types/gymos";
 import type { DraftItem } from "@/types/nourish";
@@ -65,7 +66,7 @@ function FailedRow({
 }: {
   segment: string;
   error?: string;
-  onRetry: () => void;
+  onRetry?: () => void;
   onManual: () => void;
   onRemove: () => void;
 }) {
@@ -88,14 +89,125 @@ function FailedRow({
         </Pressable>
       </View>
       <View style={s.failedActionsRow}>
+        {onRetry ? (
+          <Pressable
+            accessibilityLabel={`Retry estimating ${segment}`}
+            onPress={onRetry}
+            style={s.retryBtn}
+          >
+            <RotateCcw size={14} color={N.acc} />
+            <Text style={s.retryBtnText}>Retry</Text>
+          </Pressable>
+        ) : null}
         <Pressable
-          accessibilityLabel={`Retry estimating ${segment}`}
-          onPress={onRetry}
+          accessibilityLabel={`Enter macros manually for ${segment}`}
+          onPress={onManual}
+          style={s.manualBtn}
+        >
+          <Text style={s.manualBtnText}>Enter manually</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+function ConversionRow({
+  segment,
+  error,
+  info,
+  onApply,
+  onManual,
+  onRemove,
+}: {
+  segment: string;
+  error?: string;
+  info: ConversionPromptInfo;
+  onApply: (measurePerServing: number, saveAsServing: boolean) => Promise<boolean>;
+  onManual: () => void;
+  onRemove: () => void;
+}) {
+  const unitLabel = info.basisKind === "per_100ml" ? "ml" : "g";
+  const [value, setValue] = useState("");
+  const [saveAsServing, setSaveAsServing] = useState(true);
+  const [inputError, setInputError] = useState<string | null>(null);
+  const [applying, setApplying] = useState(false);
+
+  const handleApply = async () => {
+    const parsed = Number(value.trim());
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      setInputError(`Enter a positive number in ${unitLabel}.`);
+      return;
+    }
+    setInputError(null);
+    setApplying(true);
+    try {
+      const ok = await onApply(parsed, saveAsServing);
+      if (!ok) {
+        setInputError("Couldn't apply that conversion. Check the value.");
+      }
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  return (
+    <View style={s.conversionCard}>
+      <View style={s.failedTop}>
+        <View style={s.itemMain}>
+          <Text style={s.itemName} numberOfLines={1}>
+            {segment}
+          </Text>
+          <Text style={s.conversionHint}>
+            {error ??
+              `How many ${unitLabel} is 1 ${info.eatenUnit} of ${info.savedFoodName}?`}
+          </Text>
+        </View>
+        <Pressable
+          accessibilityLabel={`Remove ${segment}`}
+          onPress={onRemove}
+          hitSlop={8}
+          style={s.failedRemoveBtn}
+        >
+          <X size={16} color={N.dim} />
+        </Pressable>
+      </View>
+      <View style={s.conversionInputRow}>
+        <View style={s.conversionFieldWrap}>
+          <Field
+            label={`${unitLabel} per 1 ${info.eatenUnit}`}
+            value={value}
+            onChangeText={(next) => {
+              setValue(next);
+              if (inputError) setInputError(null);
+            }}
+            placeholder={unitLabel === "ml" ? "e.g. 240" : "e.g. 100"}
+            keyboardType="decimal-pad"
+          />
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Apply ${unitLabel} conversion for ${info.savedFoodName}`}
+          disabled={applying}
+          onPress={() => void handleApply()}
           style={s.retryBtn}
         >
-          <RotateCcw size={14} color={N.acc} />
-          <Text style={s.retryBtnText}>Retry</Text>
+          <Text style={s.retryBtnText}>{applying ? "Applying..." : "Apply"}</Text>
         </Pressable>
+      </View>
+      {inputError ? <Text style={s.error}>{inputError}</Text> : null}
+      <Pressable
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: saveAsServing }}
+        accessibilityLabel="Save as my serving size"
+        onPress={() => setSaveAsServing((prev) => !prev)}
+        style={s.checkboxRow}
+      >
+        <View style={[s.checkboxBox, saveAsServing && s.checkboxBoxChecked]}>
+          {saveAsServing ? <Text style={s.checkboxTick}>✓</Text> : null}
+        </View>
+        <Text style={s.checkboxLabel}>Save as my serving size</Text>
+      </Pressable>
+      <View style={s.failedActionsRow}>
         <Pressable
           accessibilityLabel={`Enter macros manually for ${segment}`}
           onPress={onManual}
@@ -177,12 +289,35 @@ export function ReviewSheet({ logger }: { logger: FoodLogger }) {
             );
           }
           if (seg.status === "failed") {
+            if (seg.needsConversion) {
+              return (
+                <ConversionRow
+                  key={seg.id}
+                  segment={seg.segment}
+                  error={seg.error}
+                  info={seg.needsConversion}
+                  onApply={(measure, saveAsServing) =>
+                    logger.applySegmentConversion(seg.id, measure, saveAsServing)
+                  }
+                  onManual={() => {
+                    logger.removeStagedSegment(seg.id);
+                    logger.openManual(seg.segment, review?.slot);
+                  }}
+                  onRemove={() => logger.removeStagedSegment(seg.id)}
+                />
+              );
+            }
+            const isLocalClarification =
+              typeof seg.error === "string" &&
+              /invalid quantity|specify how much|serving size|weight for 1|volume for 1|cannot convert/i.test(
+                seg.error,
+              );
             return (
               <FailedRow
                 key={seg.id}
                 segment={seg.segment}
                 error={seg.error}
-                onRetry={() => void logger.retrySegment(seg.id)}
+                onRetry={isLocalClarification ? undefined : () => void logger.retrySegment(seg.id)}
                 onManual={() => {
                   logger.removeStagedSegment(seg.id);
                   logger.openManual(seg.segment, review?.slot);
@@ -734,6 +869,58 @@ const s = StyleSheet.create({
   },
   manualBtnText: {
     color: N.mute,
+    fontSize: 13,
+  },
+  conversionCard: {
+    backgroundColor: N.card,
+    borderRadius: NRadius.control,
+    borderWidth: 1,
+    borderColor: N.line,
+    padding: 14,
+    marginBottom: 10,
+  },
+  conversionHint: {
+    color: N.mute,
+    fontSize: 12,
+    marginTop: 2,
+    lineHeight: 16,
+  },
+  conversionInputRow: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    gap: 10,
+    marginTop: 10,
+  },
+  conversionFieldWrap: {
+    flex: 1,
+  },
+  checkboxRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 10,
+  },
+  checkboxBox: {
+    width: 18,
+    height: 18,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: N.line,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: N.card2,
+  },
+  checkboxBoxChecked: {
+    backgroundColor: N.acc,
+    borderColor: N.acc,
+  },
+  checkboxTick: {
+    color: N.bg,
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  checkboxLabel: {
+    color: N.ink,
     fontSize: 13,
   },
 });

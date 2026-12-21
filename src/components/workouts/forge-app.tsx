@@ -12,6 +12,7 @@ import { createDraftRegistry, ForgeSession } from "@/components/workouts/forge-s
 import { HistoryView } from "@/components/workouts/forge-history";
 import { PlanView } from "@/components/workouts/forge-plan";
 import { TodayView } from "@/components/workouts/forge-today";
+import { SessionDetailView } from "@/components/workouts/session-detail-view";
 import { Seg } from "@/components/workouts/forge-ui";
 import { F } from "@/constants/forge-theme";
 import { FORGE } from "@/constants/design";
@@ -23,6 +24,9 @@ import { dayFor } from "@/services/forge/plan";
 import { activePlan } from "@/services/forge/settings";
 import { getTodayKey } from "@/utils/date";
 import { useForge } from "@/hooks/use-forge";
+import { createSessionIfNoneActive } from "@/storage/repositories/workout-sessions";
+import { createId } from "@/utils/id";
+import { showToast } from "@/utils/toast";
 import type { WorkoutSession } from "@/types/gymos";
 
 type Tab = "today" | "plan" | "history";
@@ -40,6 +44,7 @@ export function ForgeApp() {
   const { data, unit, actions, reload } = forge;
   const flushRef = useRef<(() => Promise<void>) | null>(null);
   const closing = useRef(false);
+  const [editingSession, setEditingSession] = useState(false);
   // Number fields on the Plan tab; committed before the tab is left.
   const [planDrafts] = useState(createDraftRegistry);
 
@@ -54,6 +59,7 @@ export function ForgeApp() {
 
     try {
       await flushRef.current?.();
+      setEditingSession(false);
       setOpen(null);
       await reload();
     } finally {
@@ -66,10 +72,53 @@ export function ForgeApp() {
     async (stale: WorkoutSession) => {
       const fresh = await actions.resume(stale.id);
 
+      setEditingSession(false);
       if (fresh) setOpen(fresh);
       else void reload();
     },
     [actions, reload],
+  );
+
+  const handleRepeatWorkout = useCallback(
+    async (stale: WorkoutSession) => {
+      const exercises = stale.exercises.map((e) => ({
+        id: createId(),
+        exerciseId: e.exerciseId,
+        name: e.name,
+        sets: e.sets.map((st) => ({
+          id: createId(),
+          reps: st.reps,
+          weight: st.weight,
+          completed: false,
+          warmup: st.warmup,
+          failure: false,
+        })),
+        bodyweight: e.bodyweight,
+        loadType: e.loadType,
+        group: e.group,
+        repTarget: e.repTarget,
+      }));
+
+      const newSession: WorkoutSession = {
+        id: createId(),
+        name: stale.name,
+        date: getTodayKey(),
+        startedAt: new Date().toISOString(),
+        exercises,
+        planId: stale.planId,
+        dayId: stale.dayId,
+      };
+
+      try {
+        const { session: saved } = await createSessionIfNoneActive(newSession);
+        await reload();
+        setEditingSession(false);
+        setOpen(saved);
+      } catch {
+        showToast("Couldn't start workout");
+      }
+    },
+    [reload],
   );
 
   useEffect(() => {
@@ -111,6 +160,25 @@ export function ForgeApp() {
   }
 
   if (open) {
+    if (open.endedAt && !editingSession) {
+      return (
+        <ThemeProvider theme={FORGE}>
+          <SessionDetailView
+            session={open}
+            allSessions={data.sessions}
+            unit={unit}
+            onBack={() => void closeSession()}
+            onEditSession={() => setEditingSession(true)}
+            onRepeatWorkout={(s) => void handleRepeatWorkout(s)}
+            onDeleteSession={async (s) => {
+              await actions.remove(s.id);
+              void closeSession();
+            }}
+          />
+        </ThemeProvider>
+      );
+    }
+
     return (
       <ThemeProvider theme={FORGE}>
         <ForgeSession

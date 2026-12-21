@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { useFonts } from 'expo-font';
 
 import AppTabs from '@/components/app-tabs';
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
+import { ErrorBoundary } from '@/components/error-boundary';
 import { OnboardingScreen } from '@/components/onboarding/onboarding-screen';
 import { ToastHost } from '@/components/ui/toast-host';
 import { ModulesProvider } from '@/contexts/modules-context';
@@ -13,6 +13,7 @@ import { getOnboardingComplete } from '@/storage/repositories/onboarding';
 import { startStepTracking, stopStepTracking } from '@/services/steps';
 import { applyReminders, setupNotifications } from '@/services/notifications';
 import { getReminderPrefs } from '@/storage/repositories/reminders';
+import { initCrashReporting } from '@/services/crash-reporting';
 import { Q } from '@/constants/quiet';
 
 SplashScreen.preventAutoHideAsync();
@@ -59,7 +60,7 @@ export default function TabLayout() {
         }
       } catch {
         // Notifications are best-effort; never block app startup.
-        console.warn("Failed to restore reminders");
+        if (__DEV__) console.warn("Failed to restore reminders");
       }
     })();
 
@@ -80,23 +81,28 @@ export default function TabLayout() {
     }
   }, [fontsLoaded, fontError, onboardingComplete]);
 
+  useEffect(() => {
+    void initCrashReporting();
+  }, []);
+
   if (!fontsLoaded && !fontError) {
     return null;
   }
 
   return (
-    <ThemeProvider value={QuietNavTheme}>
-      <StatusBar style="light" />
-      <AnimatedSplashOverlay />
-      <ToastHost />
-      {onboardingComplete === false && (
-        <OnboardingScreen onDone={() => setOnboardingComplete(true)} />
-      )}
-      {onboardingComplete === true && (
-        <ModulesProvider>
-          <AppTabs />
-        </ModulesProvider>
-      )}
-    </ThemeProvider>
+    <ErrorBoundary>
+      <ThemeProvider value={QuietNavTheme}>
+        <StatusBar style="light" />
+        <ToastHost />
+        {onboardingComplete === false && (
+          <OnboardingScreen onDone={() => setOnboardingComplete(true)} />
+        )}
+        {onboardingComplete === true && (
+          <ModulesProvider>
+            <AppTabs />
+          </ModulesProvider>
+        )}
+      </ThemeProvider>
+    </ErrorBoundary>
   );
 }

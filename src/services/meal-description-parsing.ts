@@ -18,22 +18,54 @@ const COMBINED_DISH_CONJUNCTIONS: { pattern: RegExp; replacement: string }[] = [
   { pattern: /\b(idli)\s+(?:and|with|&)\s+(sambar)\b/gi, replacement: "$1 $2" },
   { pattern: /\b(vada|wada)\s+(?:and|with|&)\s+(sambar)\b/gi, replacement: "$1 $2" },
   { pattern: /\b(makki(?:\s+di)?\s+roti)\s+(?:and|with|&)\s+(sarson(?:\s+da)?\s+saag)\b/gi, replacement: "$1 $2" },
+  { pattern: /\b(mac)\s+(?:and|&)\s+(cheese)\b/gi, replacement: "$1 $2" },
+  { pattern: /\b(bread)\s+(?:and|&)\s+(butter)\b/gi, replacement: "$1 $2" },
+  { pattern: /\b(peanut\s+butter)\s+(?:and|&)\s+(jelly|jam)\b/gi, replacement: "$1 $2" },
+  { pattern: /\b(fish)\s+(?:and|&)\s+(chips)\b/gi, replacement: "$1 $2" },
+  { pattern: /\b(cookies)\s+(?:and|&)\s+(cream)\b/gi, replacement: "$1 $2" },
+  { pattern: /\b(dal\s+makhani|butter\s+chicken)\s+(?:and|with|&)\s+(naan|roti)\b/gi, replacement: "$1 $2" },
 ];
+
+const NON_FOOD_MODIFIER_WITH =
+  /\s+with\s+(?=(?:no|zero|less|little|light|extra|half)\s+)/gi;
+
+/**
+ * Strip explicit meal-slot prefixes/suffixes ("for breakfast", "dinner:")
+ * so the food segment passed to Food DB / AI stays clean.
+ */
+function stripSlotPhrase(segment: string): string {
+  return segment
+    .replace(/^(?:breakfast|lunch|snacks?|dinner|supper)\s*[:\-–—]\s*/i, "")
+    .replace(/\s+(?:for|as|at)\s+(?:breakfast|lunch|snacks?|dinner|supper)\s*$/i, "")
+    .trim();
+}
 
 /**
  * Split a typed description into candidate food segments on punctuation
  * (never inside decimals like "1.5"), food-list conjunctions
  * ("and"/"with"/"plus" as whole words — "coriander" stays intact),
- * and newlines. Combined dish names with "and"/"with" are kept together.
+ * and newlines. Combined dish names and qualifier phrases ("with no sugar")
+ * are kept together.
  */
 export function splitDescriptionSegments(description: string): string[] {
   let text = description;
   for (const { pattern, replacement } of COMBINED_DISH_CONJUNCTIONS) {
     text = text.replace(pattern, replacement);
   }
+  // Protect thousands separators inside numbers ("1,000 g rice", "10,000 steps").
+  text = text.replace(/(\d),(?=\d{3}\b)/g, "$1__NUM_COMMA__");
+  // Protect "coffee with no sugar" / "curd with less salt" from splitting on "with".
+  text = text.replace(NON_FOOD_MODIFIER_WITH, " __WITH_MOD__ ");
   return text
     .split(/\r?\n+|[;,+&]+|\.\s+|\s+(?:and|with|plus)\s+/i)
-    .map((part) => part.trim())
+    .map((part) =>
+      stripSlotPhrase(
+        part
+          .replace(/__NUM_COMMA__/g, "")
+          .replace(/__WITH_MOD__/g, "with")
+          .trim(),
+      ),
+    )
     .filter((part) => part.length > 0);
 }
 
@@ -42,6 +74,18 @@ export type ParsedQuantity = {
   amount?: number;
   unit?: string;
   size?: "small" | "medium" | "large";
+  /** Extracted cooking/prep state hint ("raw" | "cooked") without polluting name. */
+  state?: "raw" | "cooked";
+  /** True when user typed a vague amount ("few", "some", "little", "splash"). */
+  ambiguousQuantity?: boolean;
+  /** True when user typed a range ("2-3 rotis", "100-150g paneer"). */
+  isRange?: boolean;
+  rangeMin?: number;
+  rangeMax?: number;
+  /** Explicit calorie annotation when present ("protein bar 200 kcal"). */
+  explicitKcal?: number;
+  /** True when the input had an invalid/zero/negative quantity. */
+  invalidQuantity?: boolean;
 };
 
 const UNICODE_FRACTIONS: Record<string, number> = {
@@ -112,7 +156,29 @@ export function levenshtein(a: string, b: string): number {
   return row[b.length]!;
 }
 
-/** Match or fuzzy-correct candidate word against canonical units (distance <= 2 for words >= 4 chars). */
+const FUZZY_EXCLUDED_FOOD_WORDS = new Set([
+  "plant",
+  "grass",
+  "boil",
+  "boiled",
+  "soup",
+  "roll",
+  "rolls",
+  "plum",
+  "pear",
+  "pork",
+  "clam",
+  "cram",
+  "slab",
+  "flat",
+  "salt",
+  "malt",
+]);
+
+/** Match or fuzzy-correct candidate word against canonical units.
+ *  Short units (<= 4 chars) require exact match to avoid turning food words
+ *  like "plant", "grass", or "boil" into units. Longer units allow edit
+ *  distance <= 1 (or <= 2 for >= 8 chars). */
 export function matchOrFuzzyUnit(candidate: string): string | null {
   const norm = candidate.toLowerCase().trim();
   if (!norm) return null;
@@ -122,14 +188,17 @@ export function matchOrFuzzyUnit(candidate: string): string | null {
     if (norm === u) return norm;
   }
 
-  // Fuzzy match only for candidate words of length >= 4 with distance <= 2
-  if (norm.length >= 4) {
+  if (FUZZY_EXCLUDED_FOOD_WORDS.has(norm)) return null;
+
+  // Fuzzy match only for words length >= 5 to prevent false positives on short foods
+  if (norm.length >= 5) {
+    const maxDist = norm.length >= 8 ? 2 : 1;
     let bestMatch: string | null = null;
-    let bestDist = 3;
+    let bestDist = maxDist + 1;
     for (const u of CANONICAL_UNITS) {
-      if (u.length >= 4 && Math.abs(u.length - norm.length) <= 2) {
+      if (u.length >= 5 && Math.abs(u.length - norm.length) <= maxDist) {
         const d = levenshtein(norm, u);
-        if (d <= 2 && d < bestDist) {
+        if (d <= maxDist && d < bestDist) {
           bestDist = d;
           bestMatch = u;
         }
@@ -174,14 +243,168 @@ function parseFractionValue(raw: string): number | null {
   return Number.isFinite(num) && num >= 0 ? num : null;
 }
 
+const BRAND_NUMBER_DISHES = /\b(?:7\s*up|5[\s-]*star|50[\s-]*50|20[\s-]*20|99\s*dosa)\b/i;
+
+const VAGUE_QUANTITY_WORDS = /^(?:a\s+)?(?:few|some|little|bit\s+of|splash\s+of|drizzle\s+of|dash\s+of|some\s+amount\s+of|several|lots?\s+of)\s+(.+)$/i;
+
+function extractStateHint(raw: string): {
+  text: string;
+  state?: "raw" | "cooked";
+} {
+  let text = raw.trim();
+  let state: "raw" | "cooked" | undefined;
+
+  const paren = text.match(/\((raw|cooked|boiled|uncooked)\)/i);
+  if (paren) {
+    const word = paren[1]!.toLowerCase();
+    state = word === "raw" || word === "uncooked" ? "raw" : "cooked";
+    text = text.replace(paren[0], " ").replace(/\s+/g, " ").trim();
+  }
+
+  return { text, ...(state ? { state } : {}) };
+}
+
+function extractExplicitKcal(raw: string): {
+  text: string;
+  explicitKcal?: number;
+} {
+  const match = raw.match(
+    /(?:\(\s*(\d+(?:\.\d+)?)\s*(?:k?cal(?:ories?)?)\s*\)|\s+(\d+(?:\.\d+)?)\s*(?:k?cal(?:ories?)?))\s*$/i,
+  );
+  if (!match) return { text: raw };
+  const val = Number(match[1] ?? match[2]);
+  if (!Number.isFinite(val) || val < 0) return { text: raw };
+  return {
+    text: raw.slice(0, match.index).replace(/\s+/g, " ").trim(),
+    explicitKcal: val,
+  };
+}
+
 /**
  * Split a leading quantity from a typed food name — "1.5 tbsp ghee",
- * "200g rice", "2 banana", "half tomato", "1/2 cup rajma", "salt to taste".
+ * "200g rice", "2 banana", "half tomato", "1/2 cup rajma", "salt to taste",
+ * "dozen eggs", "2-3 rotis", "2 x 200ml milk", "200g rice (cooked)",
+ * "protein bar 200 kcal", "few almonds".
  */
 export function parseLeadingQuantity(text: string): ParsedQuantity {
-  const trimmed = text.trim();
-  if (!trimmed) {
+  const initialTrim = text.trim();
+  if (!initialTrim) {
     return { name: "" };
+  }
+
+  // Extract explicit calorie annotations & (raw)/(cooked) hints first so they
+  // never masquerade as serving counts or pollute catalog lookups.
+  const kcalExtracted = extractExplicitKcal(initialTrim);
+  const stateExtracted = extractStateHint(kcalExtracted.text);
+  const trimmed = stateExtracted.text;
+  const meta: Partial<ParsedQuantity> = {
+    ...(stateExtracted.state ? { state: stateExtracted.state } : {}),
+    ...(kcalExtracted.explicitKcal !== undefined
+      ? { explicitKcal: kcalExtracted.explicitKcal }
+      : {}),
+  };
+
+  if (!trimmed) {
+    return { name: initialTrim, ...meta };
+  }
+
+  return { ...parseCoreQuantity(trimmed), ...meta };
+}
+
+function parseCoreQuantity(trimmed: string): ParsedQuantity {
+  const meta: Partial<ParsedQuantity> = {};
+
+  // Protect branded numeric dish names ("7up", "5 star", "50-50 biscuits")
+  if (BRAND_NUMBER_DISHES.test(trimmed)) {
+    return { name: trimmed, ...meta };
+  }
+
+  // Reject explicit negative or zero leading quantities (e.g. "-2 eggs", "0 rotis")
+  const invalidLead = trimmed.match(/^(-\s*\d+(?:\.\d+)?|0(?:\.0+)?)\s+(.+)$/);
+  if (invalidLead) {
+    return {
+      name: cleanFoodName(invalidLead[2]!),
+      invalidQuantity: true,
+      ...meta,
+    };
+  }
+
+  // Dozen / half a dozen / pair idioms
+  const halfDozen = trimmed.match(/^(?:half\s+a\s+dozen|a\s+half\s+dozen)\s+(?:of\s+)?(.+)$/i);
+  if (halfDozen) {
+    return { ...parseRest(6, halfDozen[1]!), ...meta };
+  }
+  const dozen = trimmed.match(/^(?:(\d+(?:\.\d+)?)\s+)?(?:a\s+)?dozen\s+(?:of\s+)?(.+)$/i);
+  if (dozen) {
+    const count = dozen[1] ? Number(dozen[1]) * 12 : 12;
+    return { ...parseRest(count, dozen[2]!), ...meta };
+  }
+  const pair = trimmed.match(/^(?:a\s+)?pair\s+of\s+(.+)$/i);
+  if (pair) {
+    return { ...parseRest(2, pair[1]!), ...meta };
+  }
+
+  // Vague/ambiguous quantities ("few almonds", "some rice", "splash of milk")
+  const vague = trimmed.match(VAGUE_QUANTITY_WORDS);
+  if (vague) {
+    return {
+      name: cleanFoodName(vague[1]!),
+      ambiguousQuantity: true,
+      ...meta,
+    };
+  }
+
+  // Multiplier syntax: "2 x 200ml milk", "2x 150 g paneer", "2 bowls of 150g dal"
+  const multUnit = trimmed.match(
+    /^(\d+(?:\.\d+)?)\s*(?:[x×*]|(?:bowls?|cups?|plates?|packs?|packets?|scoops?|katoris?)\s+(?:of\s+)?)\s*(\d+(?:\.\d+)?)\s*([a-zA-Z]+)\s+(.+)$/i,
+  );
+  if (multUnit) {
+    const factor = Number(multUnit[1]);
+    const innerAmt = Number(multUnit[2]);
+    const innerUnit = matchOrFuzzyUnit(multUnit[3]!);
+    if (
+      Number.isFinite(factor) &&
+      factor > 0 &&
+      Number.isFinite(innerAmt) &&
+      innerAmt > 0 &&
+      innerUnit
+    ) {
+      return {
+        name: cleanFoodName(multUnit[4]!),
+        amount: Math.round(factor * innerAmt * 100) / 100,
+        unit: innerUnit,
+        ...meta,
+      };
+    }
+  }
+
+  // Simple multiplier prefix: "2x roti", "3× egg"
+  const simpleMult = trimmed.match(/^(\d+(?:\.\d+)?)\s*[x×]\s+(.+)$/i);
+  if (simpleMult) {
+    const count = Number(simpleMult[1]);
+    if (Number.isFinite(count) && count > 0) {
+      return { ...parseRest(count, simpleMult[2]!), ...meta };
+    }
+  }
+
+  // Numeric range: "2-3 rotis", "100-150g paneer", "1 to 2 bowls dal"
+  const rangeMatch = trimmed.match(
+    /^(\d+(?:\.\d+)?)\s*(?:-|–|—|to)\s*(\d+(?:\.\d+)?)\s*([a-zA-Z]+)?\s+(.+)$/i,
+  );
+  if (rangeMatch) {
+    const min = Number(rangeMatch[1]);
+    const max = Number(rangeMatch[2]);
+    if (Number.isFinite(min) && Number.isFinite(max) && min > 0 && max >= min) {
+      const mid = Math.round(((min + max) / 2) * 100) / 100;
+      const base = parseRest(mid, rangeMatch[4]!, rangeMatch[3]);
+      return {
+        ...base,
+        isRange: true,
+        rangeMin: min,
+        rangeMax: max,
+        ...meta,
+      };
+    }
   }
 
   // 1. "to taste" check (e.g. "salt to taste", "to taste salt")

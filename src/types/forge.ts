@@ -11,6 +11,11 @@ export type PlanExercise = {
   tip?: string;
   /** Linked with the NEXT exercise as a superset. */
   superset?: boolean;
+  /** Additive v2 data contract fields (optional for legacy records). */
+  measurementKind?: MeasurementKind;
+  equipmentContext?: EquipmentContext;
+  loadConvention?: LoadConvention;
+  progression?: ProgressionRuleConfig;
 };
 
 export type PlanDay = {
@@ -41,6 +46,12 @@ export type ForgeSettings = {
   barKg: number;
   /** Routines from the old Workouts screen were turned into a plan. */
   routinesImported: boolean;
+  /** Additive v2 schema version (absent on v1 records). */
+  schemaVersion?: number;
+  /** Whether Forge surfaces progression suggestions (default true when absent). */
+  suggestionsEnabled?: boolean;
+  /** User gym presets in native equipment units. */
+  equipmentIncrements?: Partial<Record<EquipmentContext, { increment: number; unit: "kg" | "lb" }>>;
 };
 
 export type LoadType =
@@ -52,6 +63,45 @@ export type LoadType =
   | "assisted"
   | "timed"
   | "other";
+
+/** What a set actually measures — kept separate from equipment type. */
+export type MeasurementKind =
+  | "weighted_reps"
+  | "bodyweight_reps"
+  | "assisted_reps"
+  | "timed"
+  | "distance"
+  | "unknown";
+
+/** Equipment context used to perform the exercise. */
+export type EquipmentContext =
+  | "barbell"
+  | "dumbbell"
+  | "machine"
+  | "cable"
+  | "bodyweight"
+  | "assisted_machine"
+  | "band"
+  | "other"
+  | "unknown";
+
+/** How a logged weight number should be interpreted. */
+export type LoadConvention =
+  | "total_load"
+  | "per_limb"
+  | "stack"
+  | "added_load"
+  | "assistance"
+  | "none"
+  | "unknown";
+
+/** Equipment-aware progression configuration kept in native unit. */
+export type ProgressionRuleConfig = {
+  increment?: number;
+  unit?: "kg" | "lb";
+  availableWeights?: number[];
+  loadConvention?: LoadConvention;
+};
 
 export type RepTarget = {
   kind: "fixed" | "range" | "amrap";
@@ -65,7 +115,12 @@ export type CustomExercise = {
   muscleGroup: MuscleGroup;
   bodyweight: boolean;
   loadType?: LoadType;
+  measurementKind?: MeasurementKind;
+  equipmentContext?: EquipmentContext;
+  loadConvention?: LoadConvention;
+  progression?: ProgressionRuleConfig;
   primaryMuscles?: string[];
+  archived?: boolean;
 };
 
 /** An exercise as the Forge screens use it, from any source. */
@@ -78,7 +133,12 @@ export type CatalogExercise = {
   how?: string;
   custom?: boolean;
   loadType?: LoadType;
+  measurementKind?: MeasurementKind;
+  equipmentContext?: EquipmentContext;
+  loadConvention?: LoadConvention;
+  progression?: ProgressionRuleConfig;
   primaryMuscles?: string[];
   aliases?: string[];
+  archived?: boolean;
 };
 

@@ -73,11 +73,13 @@ export async function appendEvent<
     // bounded by MAX_EVENTS). Never let a failed append reject: the caller's
     // save/delete already committed, and surfacing this as an error makes
     // the user retry and duplicate the record.
-    console.error(`Failed to append event: ${type}`, error);
+    if (__DEV__) console.error(`Failed to append event: ${type}`, error);
   }
 
   return event;
 }
+
+export const recordEvent = appendEvent;
 
 export async function getEvents(
   filter?: {

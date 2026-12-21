@@ -18,6 +18,7 @@ import {
   Spacing,
   Typography,
 } from "@/constants/theme";
+import { Q } from "@/constants/quiet";
 import type { JournalEntry } from "@/types/gymos";
 
 const MAX_CHARS = 500;
@@ -173,7 +174,7 @@ const styles = StyleSheet.create({
 
   backdrop: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: "rgba(0, 0, 0, 0.55)",
+    backgroundColor: Q.color.scrim,
   },
 
   sheet: {

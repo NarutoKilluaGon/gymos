@@ -102,7 +102,8 @@ const CASES: { name: string; build: () => WorkoutSession; kg: number }[] = [
     name: "bodyweight exercise with no extra load and no body weight on record",
     build: () =>
       session("bw0", DAY, [ex("pushup", [set(undefined, 20)], { bodyweight: true })]),
-    kg: 70 * 20,
+    // Unknown bodyweight stays unknown — never invents a 70 kg default.
+    kg: 0,
   },
   {
     name: "assisted bodyweight load never goes negative",

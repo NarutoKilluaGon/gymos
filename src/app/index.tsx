@@ -4,6 +4,7 @@ import {
 } from "lucide-react-native";
 import { useCallback, useState } from "react";
 import {
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -14,7 +15,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DailyTargetsCard } from "@/components/dashboard/daily-targets-card";
 import { FirstRunChecklistCard } from "@/components/dashboard/first-run-checklist";
 import { Greeting } from "@/components/dashboard/greeting";
-import { NorthStarSetupCard } from "@/components/dashboard/north-star-setup-card";
+import {
+  NorthStarEditorSheet,
+  NorthStarSetupCard,
+} from "@/components/dashboard/north-star-setup-card";
 import { StreakCard } from "@/components/dashboard/streak-card";
 import { SupplementLogSheet } from "@/components/dashboard/supplement-log-sheet";
 import { WorkoutCard } from "@/components/dashboard/workout-card";
@@ -22,17 +26,21 @@ import { ModuleRow } from "@/components/ds/module-row";
 import { PressableScale } from "@/components/ds/pressable-scale";
 import { TextLinkBar } from "@/components/ds/text-link";
 import { WeekStrip } from "@/components/ds/week-strip";
+import { LogFoodSheet } from "@/components/nutrition/log-food-sheet";
+import { DEFAULT_SETTINGS } from "@/services/nourish/targets";
 import { CardioSheet } from "@/components/nutrition/more-sheets";
+import { ExportSheet } from "@/components/hub/export-sheet";
 import { JournalSheet } from "@/components/quick-add/journal-sheet";
-import { SleepSheet, type SleepInput } from "@/components/quick-add/sleep-sheet";
-import { WeightSheet } from "@/components/quick-add/weight-sheet";
+import { SleepSheet } from "@/components/quick-add/sleep-sheet";
+import { BodySheet } from "@/components/quick-add/body-sheet";
 import { Q } from "@/constants/quiet";
 import { DAILY_TARGETS } from "@/constants/targets";
+import { shouldShowExportNudge } from "@/services/export";
 import { useModules } from "@/contexts/modules-context";
 import { useTodayKey } from "@/hooks/use-today-key";
 import { useWeightUnit } from "@/hooks/use-weight-unit";
 import { buildHomeSummarySentence } from "@/services/dashboard/home-sentence";
-import { fromKg, sessionVolumeKg } from "@/services/forge/load";
+import { fromKg, sessionVolumeKg, sessionSetProgress } from "@/services/forge/load";
 import { dayFor } from "@/services/forge/plan";
 import { activePlan } from "@/services/forge/settings";
 import { getStreak, type Streak } from "@/services/streak";
@@ -43,7 +51,6 @@ import {
   getDailyMacroTotals,
   getTodayMeals,
 } from "@/storage/repositories/meals";
-import { addMeasurement } from "@/storage/repositories/measurements";
 import { getNorthStar } from "@/storage/repositories/north-star";
 import {
   getChecklistDismissed,
@@ -52,11 +59,12 @@ import {
 import { getNourishSettings } from "@/storage/repositories/nourish-settings";
 import {
   deleteSleepSession,
+  getAllSleep,
   getTodaySleep,
-  logSleepDuration,
   restoreSleepSession,
 } from "@/storage/repositories/sleep";
 import { getTodaySteps } from "@/storage/repositories/steps";
+import { addDaysToKey, dateKeyFromTimestamp } from "@/utils/date";
 import {
   getEnabledSupplementProgress,
   type SupplementProgress,
@@ -124,6 +132,8 @@ export default function HomeScreen() {
   const { unit: weightUnit } = useWeightUnit();
   const todayKey = useTodayKey();
 
+  const [foodSheetOpen, setFoodSheetOpen] = useState(false);
+  const [homeRevision, setHomeRevision] = useState(0);
   const [water, setWater] = useState(DEFAULT_WATER);
   const [northStar, setNorthStar] = useState<NorthStar | null>(null);
   const [activeWorkout, setActiveWorkout] =
@@ -149,11 +159,15 @@ export default function HomeScreen() {
   const [supplementSheetOpen, setSupplementSheetOpen] = useState(false);
   const [cardioSheetOpen, setCardioSheetOpen] = useState(false);
   const [journalSheetOpen, setJournalSheetOpen] = useState(false);
-  const [weightSheetOpen, setWeightSheetOpen] = useState(false);
+  const [bodySheetOpen, setBodySheetOpen] = useState(false);
   const [sleepSheetOpen, setSleepSheetOpen] = useState(false);
-  const [setupNorthStarOpen, setSetupNorthStarOpen] = useState(false);
+  const [northStarOpen, setNorthStarOpen] = useState(false);
+  const [showExportNudge, setShowExportNudge] = useState(false);
+  const [exportSheetOpen, setExportSheetOpen] = useState(false);
   const [steps, setSteps] = useState(0);
   const [sleep, setSleep] = useState<SleepSession[]>([]);
+  const [hasRecentSleep, setHasRecentSleep] = useState(false);
+  const [recentSleepHours, setRecentSleepHours] = useState(0);
   const [streak, setStreak] = useState<Streak>({ days: 0, todayActive: false });
   const [checklistDismissed, setChecklistDismissedState] = useState(false);
 
@@ -191,14 +205,31 @@ export default function HomeScreen() {
         );
         await load(getTodayMeals, setMeals);
         await load(getTodaySleep, setSleep);
+        if (typeof getAllSleep === "function") {
+          await load(getAllSleep, (allSleep) => {
+            if (!Array.isArray(allSleep)) return;
+            const past7Keys = Array.from({ length: 7 }, (_, i) => addDaysToKey(todayKey, -6 + i));
+            const recentSessions = allSleep.filter((s) => {
+              const k = dateKeyFromTimestamp(s.endedAt ?? s.startedAt);
+              return k && past7Keys.includes(k) && Boolean(s.endedAt);
+            });
+            setHasRecentSleep(recentSessions.length > 0);
+            if (recentSessions.length > 0) {
+              const latest = recentSessions[0];
+              const durMs = new Date(latest.endedAt!).getTime() - new Date(latest.startedAt).getTime();
+              setRecentSleepHours(Math.round((durMs / 3_600_000) * 10) / 10);
+            }
+          });
+        }
         await load(getTodaySteps, setSteps);
-        await load(getStreak, setStreak);
+        await load(() => getStreak(undefined, true), setStreak);
         await load(getChecklistDismissed, setChecklistDismissedState);
         await load(getNourishSettings, (settings) => {
           setProteinTarget(settings.protein);
           setCalorieTarget(settings.kcal);
         });
         await load(getEnabledSupplementProgress, setSupplementProgress);
+        await load(shouldShowExportNudge, setShowExportNudge);
         await load(
           () => Promise.all([getForgeSettings(), getAllSessions()]),
           ([forgeSettings, allSessions]) => {
@@ -229,8 +260,18 @@ export default function HomeScreen() {
       return () => {
         cancelled = true;
       };
-    }, [todayKey]),
+    // A local save refreshes the whole snapshot while Home remains focused.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [todayKey, homeRevision]),
   );
+
+  async function refreshLoggedDays() {
+    try {
+      setStreak(await getStreak(undefined, true));
+    } catch {
+      // Saving succeeded; a failed refresh must not report it as a failed save.
+    }
+  }
 
   async function handleWaterAdd(amountLitres: number) {
     try {
@@ -238,19 +279,15 @@ export default function HomeScreen() {
       await addWater(amountMl);
       const totalWaterMl = await getTodayWater();
       setWater(totalWaterMl / 1000);
+      void refreshLoggedDays();
     } catch {
       showToast("Couldn't save water");
     }
   }
 
-  async function handleWeightAdd(weight: number) {
-    try {
-      await addMeasurement("weight", weight, weightUnit);
-      setWeightSheetOpen(false);
-      showToast("Weight logged", "success");
-    } catch {
-      showToast("Couldn't save weight");
-    }
+  function handleNorthStarSaved(next: NorthStar) {
+    setNorthStar(next);
+    setNorthStarOpen(false);
   }
 
   async function handleSupplementsChanged() {
@@ -261,14 +298,14 @@ export default function HomeScreen() {
     }
   }
 
-  async function handleSleepAdd(sleepInput: SleepInput) {
+  async function handleSleepSaved() {
     try {
-      await logSleepDuration(sleepInput.hours, sleepInput.minutes);
       setSleep(await getTodaySleep());
       setSleepSheetOpen(false);
+      void refreshLoggedDays();
       showToast("Sleep logged", "success");
     } catch {
-      showToast("Couldn't save sleep");
+      showToast("Couldn't refresh sleep");
     }
   }
 
@@ -279,11 +316,13 @@ export default function HomeScreen() {
     deleteSleepSession(latest.id)
       .then(async () => {
         setSleep(await getTodaySleep());
+        void refreshLoggedDays();
         showUndoToast({
           message: "Sleep log deleted",
           onUndo: async () => {
             await restoreSleepSession(latest);
             setSleep(await getTodaySleep());
+            void refreshLoggedDays();
           },
         });
       })
@@ -308,6 +347,7 @@ export default function HomeScreen() {
   async function handleJournalAdd(text: string, mood?: JournalEntry["mood"]) {
     try {
       await addJournalEntry(text, mood);
+      void refreshLoggedDays();
       setJournalSheetOpen(false);
       showToast("Journal entry saved", "success");
     } catch {
@@ -322,7 +362,7 @@ export default function HomeScreen() {
 
   // Day index for week strip (0 = Mon, 6 = Sun)
   const todayDayOfWeek = (new Date().getDay() + 6) % 7;
-  const completedDays = streak.todayActive ? [todayDayOfWeek] : [];
+  const completedDays = streak.loggedWeekDays ?? (streak.todayActive ? [todayDayOfWeek] : []);
 
   const totalSleepMinutes = sleep.reduce((sum, s) => {
     if (s.endedAt === undefined) return sum;
@@ -344,7 +384,7 @@ export default function HomeScreen() {
     workoutDone: Boolean(finishedWorkout),
     isRestDay,
     caloriesEaten: macros.calories,
-    calorieTarget: calorieTarget ?? 2258,
+    calorieTarget: calorieTarget ?? DEFAULT_SETTINGS.kcal,
     proteinEaten: macros.protein,
     proteinTarget,
     steps,
@@ -375,10 +415,7 @@ export default function HomeScreen() {
       type: "meal",
       title: displayName(m.name || "Meal"),
       subtitle: `${formatNumber(Math.round(m.calories ?? 0))} kcal · ${formatNumber(Math.round(m.protein ?? 0))}g protein`,
-      timestamp:
-        (m as { loggedAt?: string; createdAt?: string }).loggedAt ??
-        (m as { createdAt?: string }).createdAt ??
-        new Date().toISOString(),
+      timestamp: m.timestamp,
     });
   });
 
@@ -437,18 +474,13 @@ export default function HomeScreen() {
         }
       : undefined;
 
-  const forgeProgress =
-    plannedDay && plannedDay.exercises.length > 0
-      ? {
-          value: finishedWorkout
-            ? plannedDay.exercises.length
-            : activeWorkout
-              ? activeWorkout.exercises.length
-              : 0,
-          target: plannedDay.exercises.length,
-          color: Q.accent.ember,
-        }
-      : undefined;
+  const progressSession = activeWorkout ?? finishedWorkout;
+  const setProgress = progressSession
+    ? sessionSetProgress(progressSession)
+    : { value: 0, target: plannedDay?.exercises.reduce((sum, exercise) => sum + exercise.sets, 0) ?? 0 };
+  const forgeProgress = setProgress.target > 0
+    ? { ...setProgress, color: Q.accent.ember }
+    : undefined;
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
@@ -473,23 +505,8 @@ export default function HomeScreen() {
           </View>
         </View>
 
-        {/* 2. North Star Hero */}
         <View style={styles.heroSection}>
-          <View style={styles.northStarHeader}>
-            <Star size={15} color={Q.accent.brass} fill={Q.accent.brass} />
-            <Text style={styles.northStarLabel}>North star</Text>
-          </View>
-
-          <PressableScale
-            onPress={() => {
-              if (!northStar) setSetupNorthStarOpen(true);
-            }}
-          >
-            <Text style={styles.northStarGoal}>
-              {northStar ? northStar.title : "Set your North Star"}
-            </Text>
-          </PressableScale>
-
+          <Text style={styles.todayTitle}>Today</Text>
           <Text style={styles.summarySentence}>{summarySentence}</Text>
         </View>
 
@@ -507,6 +524,7 @@ export default function HomeScreen() {
           {enabled.workouts && (
             <ModuleRow
               title="Forge"
+              style={styles.focusRow}
               accent={Q.accent.ember}
               subtitle={forgeSubtitle}
               action={forgeAction}
@@ -519,16 +537,18 @@ export default function HomeScreen() {
           {enabled.nutrition && (
             <ModuleRow
               title="Nourish"
+              style={styles.focusRow}
+              detail={`${Math.round(macros.protein)} of ${proteinTarget ?? DEFAULT_SETTINGS.protein} g protein`}
               accent={Q.accent.sage}
-              subtitle={`${Math.round(macros.calories).toLocaleString()} of ${(calorieTarget ?? 2258).toLocaleString()} kcal`}
+              subtitle={`${Math.round(macros.calories).toLocaleString()} of ${(calorieTarget ?? DEFAULT_SETTINGS.kcal).toLocaleString()} kcal`}
               action={{
                 label: "Log meal",
                 variant: "outline",
-                onPress: () => router.push("/nutrition"),
+                onPress: () => setFoodSheetOpen(true),
               }}
               progress={{
                 value: Math.round(macros.calories),
-                target: calorieTarget ?? 2258,
+                target: calorieTarget ?? DEFAULT_SETTINGS.kcal,
                 color: Q.accent.sage,
                 overColor: Q.accent.red,
                 showTargetTick: true,
@@ -537,6 +557,10 @@ export default function HomeScreen() {
             />
           )}
 
+        </View>
+
+        <View style={styles.activityModules}>
+          <Text style={styles.activityHeading}>Daily activity</Text>
           {/* Move */}
           <ModuleRow
             title="Move"
@@ -547,7 +571,7 @@ export default function HomeScreen() {
               target: DAILY_TARGETS.steps,
               color: Q.accent.periwinkle,
             }}
-            onPress={() => router.push("/hub")}
+            onPress={() => router.push("/move")}
           />
 
           {/* Water */}
@@ -568,6 +592,21 @@ export default function HomeScreen() {
             }}
           />
 
+          {/* Sleep (only when user has logged sleep in last 7 days) */}
+          {hasRecentSleep && (
+            <ModuleRow
+              title="Sleep"
+              accent={Q.accent.orchid}
+              subtitle={`${recentSleepHours}h logged`}
+              progress={{
+                value: recentSleepHours,
+                target: 8,
+                color: Q.accent.orchid,
+              }}
+              onPress={() => router.push("/sleep")}
+            />
+          )}
+
           {/* Supplements (if configured) */}
           {supplementProgress.total > 0 && (
             <ModuleRow
@@ -578,13 +617,14 @@ export default function HomeScreen() {
                 label: "Log",
                 variant: "outline",
                 accentColor: Q.accent.brass,
-                onPress: () => setSupplementSheetOpen(true),
+                onPress: () => router.push("/supplements"),
               }}
               progress={{
                 value: supplementProgress.taken,
                 target: supplementProgress.total,
                 color: Q.accent.brass,
               }}
+              onPress={() => router.push("/supplements")}
             />
           )}
         </View>
@@ -594,12 +634,12 @@ export default function HomeScreen() {
           style={styles.actionLinksBar}
           items={[
             {
-              label: "Weigh in",
-              onPress: () => setWeightSheetOpen(true),
+              label: "Body",
+              onPress: () => setBodySheetOpen(true),
             },
             {
               label: "Sleep",
-              onPress: () => setSleepSheetOpen(true),
+              onPress: () => router.push("/sleep"),
             },
             {
               label: "Journal",
@@ -612,6 +652,64 @@ export default function HomeScreen() {
           ]}
         />
 
+        {/* Long-term direction stays editable below the daily actions. */}
+        <View style={styles.goalSection}>
+          {northStar ? (
+            <PressableScale
+              onPress={() => setNorthStarOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Edit your North Star"
+            >
+              <View style={styles.northStarHeader}>
+                <View style={styles.northStarLabelRow}>
+                  <Star size={15} color={Q.accent.brass} fill={Q.accent.brass} />
+                  <Text style={styles.northStarLabel}>North star</Text>
+                </View>
+
+                <Text style={styles.northStarEditHint}>Edit</Text>
+              </View>
+
+              <Text style={styles.northStarGoal}>{northStar.title}</Text>
+            </PressableScale>
+          ) : (
+            <>
+              <View style={styles.northStarHeader}>
+                <View style={styles.northStarLabelRow}>
+                  <Star size={15} color={Q.accent.brass} fill={Q.accent.brass} />
+                  <Text style={styles.northStarLabel}>North star</Text>
+                </View>
+              </View>
+
+              <Text style={styles.northStarGoal}>Set your North Star</Text>
+            </>
+          )}
+
+
+          {!northStar ? (
+            <View style={styles.northStarEmptyCard}>
+              <NorthStarSetupCard
+                open={northStarOpen}
+                onOpenChange={setNorthStarOpen}
+                onCreated={handleNorthStarSaved}
+              />
+            </View>
+          ) : null}
+        </View>
+
+
+        {showExportNudge && (
+          <Pressable
+            onPress={() => setExportSheetOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Export a backup. Your data lives only on this device."
+            style={styles.exportNudge}
+          >
+            <Text style={styles.exportNudgeText}>
+              Your data lives only on this device · <Text style={styles.exportNudgeLink}>Export a backup</Text>
+            </Text>
+          </Pressable>
+        )}
+
         {/* 6. First Run Checklist (if active) */}
         {!checklistDismissed && (
           <View style={styles.checklistSection}>
@@ -619,7 +717,7 @@ export default function HomeScreen() {
               mealsCount={meals.length}
               hasWorkout={Boolean(finishedWorkout || activeWorkout)}
               waterMl={water * 1000}
-              onLogMeal={() => router.push("/nutrition")}
+              onLogMeal={() => setFoodSheetOpen(true)}
               onStartWorkout={handleWorkoutStart}
               onAddWater={() => void handleWaterAdd(0.25)}
               onDismiss={handleDismissChecklist}
@@ -647,17 +745,27 @@ export default function HomeScreen() {
       </ScrollView>
 
       {/* Sheets & Modals */}
-      <WeightSheet
-        visible={weightSheetOpen}
-        unit={weightUnit}
-        onClose={() => setWeightSheetOpen(false)}
-        onSave={handleWeightAdd}
+      {foodSheetOpen && (
+        <LogFoodSheet
+          visible
+          onClose={() => setFoodSheetOpen(false)}
+          onLogged={() => {
+            setHomeRevision((revision) => revision + 1);
+            showToast("Meal logged", "success");
+          }}
+        />
+      )}
+      <BodySheet
+        visible={bodySheetOpen}
+        weightUnit={weightUnit}
+        onClose={() => setBodySheetOpen(false)}
+        onMeasurementSaved={() => void refreshLoggedDays()}
       />
 
       <SleepSheet
         visible={sleepSheetOpen}
         onClose={() => setSleepSheetOpen(false)}
-        onSave={handleSleepAdd}
+        onSaved={handleSleepSaved}
       />
 
       <JournalSheet
@@ -674,6 +782,7 @@ export default function HomeScreen() {
         onSave={async (entry) => {
           try {
             await addCardioLog(todayKey, entry);
+            void refreshLoggedDays();
             showToast("Cardio logged");
             setCardioSheetOpen(false);
             return true;
@@ -690,14 +799,22 @@ export default function HomeScreen() {
         onChanged={handleSupplementsChanged}
       />
 
-      {setupNorthStarOpen && !northStar && (
-        <NorthStarSetupCard
-          onCreated={(ns) => {
-            setNorthStar(ns);
-            setSetupNorthStarOpen(false);
-          }}
+      <ExportSheet
+        visible={exportSheetOpen}
+        onClose={() => {
+          setExportSheetOpen(false);
+          void shouldShowExportNudge().then(setShowExportNudge);
+        }}
+      />
+
+      {northStar ? (
+        <NorthStarEditorSheet
+          visible={northStarOpen}
+          initial={northStar}
+          onClose={() => setNorthStarOpen(false)}
+          onSaved={handleNorthStarSaved}
         />
-      )}
+      ) : null}
 
       {/* Compatibility data sink for tests & listeners */}
       <View style={styles.hiddenSink}>
@@ -759,13 +876,47 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: Q.color.mute,
   },
-  heroSection: {
-    marginTop: 34,
+  heroSection: { marginTop: 22 },
+  todayTitle: {
+    fontFamily: Q.font.displayMedium,
+    fontSize: 38,
+    lineHeight: 44,
+    letterSpacing: -1,
+    color: Q.color.ink,
   },
+  goalSection: {
+    marginTop: 26,
+    paddingTop: 20,
+    borderTopWidth: 1,
+    borderTopColor: Q.color.line,
+  },
+  focusRow: {
+    backgroundColor: Q.color.surface,
+    borderWidth: 1,
+    borderColor: Q.color.line,
+    borderRadius: 18,
+    paddingHorizontal: 18,
+    paddingVertical: 18,
+    marginBottom: 12,
+  },
+  activityModules: { marginTop: 12 },
   northStarHeader: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "space-between",
+  },
+  northStarLabelRow: {
+    flexDirection: "row",
+    alignItems: "center",
     gap: 8,
+  },
+  northStarEditHint: {
+    fontFamily: Q.font.sansMedium,
+    fontSize: 13,
+    color: Q.accent.brass,
+  },
+  northStarEmptyCard: {
+    marginTop: 20,
   },
   northStarLabel: {
     fontSize: 13,
@@ -774,11 +925,11 @@ const styles = StyleSheet.create({
   },
   northStarGoal: {
     fontFamily: Q.font.displayMedium,
-    fontSize: 50,
+    fontSize: 22,
     fontWeight: "500",
     color: Q.color.ink,
-    letterSpacing: -1.5,
-    lineHeight: 52,
+    letterSpacing: -0.4,
+    lineHeight: 28,
     marginTop: 10,
     fontVariant: ["tabular-nums"],
   },
@@ -787,8 +938,8 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     color: Q.color.mute,
     fontFamily: Q.font.sansRegular,
-    marginTop: 12,
-    maxWidth: 300,
+    marginTop: 6,
+    maxWidth: 440,
   },
   weekStrip: {
     marginTop: 24,
@@ -842,5 +993,18 @@ const styles = StyleSheet.create({
   },
   hiddenSink: {
     display: "none",
+  },
+  exportNudge: {
+    paddingTop: 12,
+    paddingBottom: 4,
+    alignItems: "center",
+  },
+  exportNudgeText: {
+    ...Q.type.caption,
+    color: Q.color.mute,
+    textAlign: "center",
+  },
+  exportNudgeLink: {
+    color: Q.accent.brass,
   },
 });

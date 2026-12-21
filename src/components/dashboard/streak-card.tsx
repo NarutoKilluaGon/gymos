@@ -1,8 +1,10 @@
 import { Flame } from "lucide-react-native";
-import { StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { STREAK_RULE_EXPLANATION } from "@/services/streak";
 
 import { Card } from "@/components/ds/card";
 import { Font, HOME } from "@/constants/design";
+import { Q, alpha } from "@/constants/quiet";
 import { Spacing, Typography } from "@/constants/theme";
 
 type StreakCardProps = {
@@ -22,13 +24,18 @@ export function StreakCard({
 
   if (compact) {
     return (
-      <View
-        accessibilityLabel={`Streak: ${streak} days${isNone ? ", none" : isActive ? ", active" : ", at risk"}`}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Streak: ${streak} days${isNone ? ", none" : isActive ? ", active" : ", at risk"}. Tap to explain rule.`}
+        onPress={() => {
+          Alert.alert("Streak rule", STREAK_RULE_EXPLANATION);
+        }}
+        hitSlop={8}
       >
         <Text style={styles.quietStreakText}>
           {streak} day streak
         </Text>
-      </View>
+      </Pressable>
     );
   }
 
@@ -56,8 +63,8 @@ export function StreakCard({
     return (
       <Card style={styles.card}>
         <View style={styles.row}>
-          <View style={[styles.iconCircle, { backgroundColor: "rgba(224, 128, 63, 0.15)" }]}>
-            <Flame size={20} color="#e0803f" />
+          <View style={[styles.iconCircle, { backgroundColor: alpha(Q.accent.ember, 0.15) }]}>
+            <Flame size={20} color={Q.accent.ember} />
           </View>
 
           <View style={styles.textBlock}>
@@ -65,7 +72,7 @@ export function StreakCard({
               {streak} {streak === 1 ? "day" : "days"}
             </Text>
 
-            <Text style={[styles.label, { color: "#e0803f" }]}>
+            <Text style={[styles.label, { color: Q.accent.ember }]}>
               At risk — log today to keep it
             </Text>
           </View>
@@ -77,8 +84,8 @@ export function StreakCard({
   return (
     <Card style={styles.card}>
       <View style={styles.row}>
-        <View style={[styles.iconCircle, { backgroundColor: "rgba(212, 162, 76, 0.15)" }]}>
-          <Flame size={20} color="#d4a24c" />
+        <View style={[styles.iconCircle, { backgroundColor: alpha(Q.accent.brass, 0.15) }]}>
+          <Flame size={20} color={Q.accent.brass} />
         </View>
 
         <View style={styles.textBlock}>
@@ -116,12 +123,12 @@ const styles = StyleSheet.create({
     borderColor: HOME.line,
   },
   compactPillActive: {
-    borderColor: "rgba(212, 162, 76, 0.4)",
-    backgroundColor: "rgba(212, 162, 76, 0.12)",
+    borderColor: alpha(Q.accent.brass, 0.4),
+    backgroundColor: alpha(Q.accent.brass, 0.12),
   },
   compactPillAtRisk: {
-    borderColor: "rgba(224, 128, 63, 0.4)",
-    backgroundColor: "rgba(224, 128, 63, 0.12)",
+    borderColor: alpha(Q.accent.ember, 0.4),
+    backgroundColor: alpha(Q.accent.ember, 0.12),
   },
   compactPillNone: {
     borderColor: HOME.line,
@@ -163,8 +170,8 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   quietStreakText: {
-    color: "#C9A25A",
-    fontFamily: "FunnelSans-Medium",
+    color: Q.accent.brass,
+    fontFamily: Q.font.sansMedium,
     fontSize: 13,
     fontWeight: "500",
   },

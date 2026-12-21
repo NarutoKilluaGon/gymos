@@ -7,11 +7,14 @@ import { normalizeFoodName, normalizeUnit } from "@/services/food-db";
 import { parseLeadingQuantity } from "@/services/meal-description-parsing";
 import { computeMealTotals } from "@/services/meal-nutrition-math";
 import type {
+  FoodProvenance,
   ID,
   Meal,
   MealFood,
   MealSlot,
   Micronutrients,
+  NutrientCoverageMap,
+  NutritionBasis,
   Timestamp,
 } from "@/types/gymos";
 import { NUTRIENT_KEYS, pickMicronutrients } from "@/types/gymos";
@@ -56,7 +59,21 @@ export type SavedFood = {
   recipe?: boolean;
   ingredients?: DraftItem[];
   servings?: number;
+  /** Additive v2: provenance, nutrition basis, recipe versioning & cooked weight. */
+  provenance?: FoodProvenance;
+  basis?: NutritionBasis;
+  confidence?: number;
+  recipeGroupId?: ID;
+  recipeVersion?: number;
+  cookedWeightG?: number;
+  nutrientCoverage?: NutrientCoverageMap;
+  /** Personal household portion (e.g. "My katori"). */
+  pinned?: boolean;
+  hidden?: boolean;
+  /** Most recently logged display portion (never overwrites the nutrient base). */
+  lastPortionQty?: string;
   createdAt: Timestamp;
+  archived?: boolean;
 } & Micronutrients;
 
 export async function getSavedFoods(): Promise<SavedFood[]> {
@@ -74,6 +91,13 @@ export type SavedFoodExtras = {
   recipe?: boolean;
   ingredients?: DraftItem[];
   servings?: number;
+  provenance?: FoodProvenance;
+  basis?: NutritionBasis;
+  confidence?: number;
+  recipeGroupId?: ID;
+  recipeVersion?: number;
+  cookedWeightG?: number;
+  nutrientCoverage?: NutrientCoverageMap;
 };
 
 /**
@@ -130,10 +154,23 @@ export async function replaceRecipe(
     Micronutrients,
   ingredients?: readonly DraftItem[],
   servings?: number,
+  extras?: {
+    confidence?: number;
+    provenance?: FoodProvenance;
+    basis?: NutritionBasis;
+    cookedWeightG?: number;
+    nutrientCoverage?: NutrientCoverageMap;
+  },
 ): Promise<SavedFood> {
   return savedFoodsMutex.runExclusive(async () => {
     const existing = await readSavedFoodsUnlocked();
     const key = normalizeFoodName(name);
+    const previous = existing.find(
+      (entry) => entry.recipe && normalizeFoodName(entry.name) === key,
+    );
+
+    const recipeGroupId = previous?.recipeGroupId ?? previous?.id ?? createId();
+    const recipeVersion = previous ? (previous.recipeVersion ?? 1) + 1 : 1;
 
     const recipe: SavedFood = {
       id: createId(),
@@ -141,10 +178,23 @@ export async function replaceRecipe(
       ...macros,
       qty: "1 serving",
       recipe: true,
+      recipeGroupId,
+      recipeVersion,
       ...(ingredients && ingredients.length > 0
         ? { ingredients: [...ingredients] }
         : {}),
       ...(servings !== undefined ? { servings } : {}),
+      ...(extras?.confidence !== undefined
+        ? { confidence: extras.confidence }
+        : {}),
+      ...(extras?.provenance ? { provenance: extras.provenance } : {}),
+      ...(extras?.basis ? { basis: extras.basis } : {}),
+      ...(extras?.cookedWeightG !== undefined
+        ? { cookedWeightG: extras.cookedWeightG }
+        : {}),
+      ...(extras?.nutrientCoverage
+        ? { nutrientCoverage: extras.nutrientCoverage }
+        : {}),
       createdAt: new Date().toISOString(),
     };
 
@@ -166,6 +216,12 @@ export type RememberedFood = {
   protein: number;
   carbs: number;
   fat: number;
+  confidence?: number;
+  provenance?: FoodProvenance;
+  basis?: NutritionBasis;
+  recipeGroupId?: ID;
+  recipeVersion?: number;
+  nutrientCoverage?: NutrientCoverageMap;
 } & Micronutrients;
 
 /**
@@ -208,11 +264,52 @@ export async function rememberFoods(
         }
       }
 
+      const currentHasExplicitBase =
+        current?.basis !== undefined &&
+        (current.basis.kind === "per_100g" ||
+          current.basis.kind === "per_100ml" ||
+          current.basis.kind === "per_serving");
+
+      // R01: NEVER overwrite an explicit nutrition base (e.g. 300 kcal / 100 g)
+      // with a scaled diary total (e.g. 450 kcal for 150 g). Only update usage
+      // count, timestamp, and preferred last portion label.
+      if (current && currentHasExplicitBase) {
+        existing[index] = {
+          ...current,
+          uses: (current.uses ?? 0) + 1,
+          lastUsedAt: now,
+          lastPortionQty: food.qty,
+        };
+        continue;
+      }
+
+      const nextConfidence =
+        typeof food.confidence === "number" && Number.isFinite(food.confidence)
+          ? food.confidence
+          : current?.confidence;
+
+      // R10: Start from identity fields only (never inherit stale unknown
+      // micronutrients like old `iron` when the new entry omits them).
       const next: SavedFood = {
-        ...(current ?? { id: createId(), createdAt: now }),
+        id: current?.id ?? createId(),
+        createdAt: current?.createdAt ?? now,
         name: current?.name ?? food.name,
+        ...(current?.slot ? { slot: current.slot } : {}),
+        ...(current?.pinned ? { pinned: true } : {}),
+        ...(current?.hidden ? { hidden: true } : {}),
         ...nutrition,
         qty: food.qty,
+        lastPortionQty: food.qty,
+        ...(nextConfidence !== undefined ? { confidence: nextConfidence } : {}),
+        ...(food.provenance ? { provenance: food.provenance } : {}),
+        ...(food.basis ? { basis: food.basis } : {}),
+        ...(food.recipeGroupId ? { recipeGroupId: food.recipeGroupId } : {}),
+        ...(food.recipeVersion !== undefined
+          ? { recipeVersion: food.recipeVersion }
+          : {}),
+        ...(food.nutrientCoverage
+          ? { nutrientCoverage: food.nutrientCoverage }
+          : {}),
         uses: (current?.uses ?? 0) + 1,
         lastUsedAt: now,
       };
@@ -272,6 +369,14 @@ export async function updateSavedFood(
     await setStorage(SAVED_FOODS_KEY, foods);
     return updated;
   });
+}
+
+export async function archiveSavedFood(id: ID): Promise<SavedFood | null> {
+  return updateSavedFood(id, { archived: true });
+}
+
+export async function unarchiveSavedFood(id: ID): Promise<SavedFood | null> {
+  return updateSavedFood(id, { archived: false });
 }
 
 /**

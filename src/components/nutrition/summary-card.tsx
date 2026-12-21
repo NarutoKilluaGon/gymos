@@ -9,44 +9,52 @@ import type { SummaryCardViewModel } from "@/components/nutrition/summary-card-v
 export const SummaryCard = memo(function SummaryCard({
   vm,
   onOpenMicros,
+  dayStatus = "partial",
 }: {
   vm: SummaryCardViewModel;
   onOpenMicros: () => void;
+  dayStatus?: "unlogged" | "partial" | "complete";
 }) {
   const isOver = vm.calories.isOver;
-  const displayNumber = vm.calories.displayNumber;
+  const statusLabel = vm.isEmpty
+    ? "Not logged yet"
+    : dayStatus === "complete"
+      ? "Day complete"
+      : "Logged so far";
+
+  const headlineNumber = vm.isEmpty
+    ? fmtInt(vm.footer.budget)
+    : fmtInt(vm.footer.eaten);
 
   const subtitle = vm.isEmpty
-    ? `kcal budget for today. You haven't logged yet.`
+    ? `kcal target for today.`
     : isOver
-      ? `kcal over your ${fmtInt(vm.footer.budget)} budget. You've eaten ${fmtInt(vm.footer.eaten)}.`
-      : `kcal remaining of ${fmtInt(vm.footer.budget)} budget. You've eaten ${fmtInt(vm.footer.eaten)}.`;
+      ? `${statusLabel} · ${fmtInt(vm.calories.remaining)} kcal above target (${fmtInt(vm.footer.budget)})`
+      : `${statusLabel} · ${fmtInt(vm.calories.remaining)} kcal below target (${fmtInt(vm.footer.budget)})`;
 
   return (
     <View style={styles.container}>
-      {/* 1. Large Calorie Number */}
+      {/* 1. Large Calorie Number — calm ink even when above target */}
       <Text
-        style={[
-          styles.kcalNumber,
-          isOver && styles.kcalNumberOver,
-        ]}
+        style={styles.kcalNumber}
         numberOfLines={1}
+        accessibilityLabel={`${headlineNumber} kcal`}
       >
-        {displayNumber}
+        {headlineNumber}
       </Text>
 
-      {/* 2. Subtitle */}
+      {/* 2. Calm Context Subtitle */}
       <Text style={styles.subtitle} numberOfLines={2}>
         {subtitle}
       </Text>
 
-      {/* 3. Progress Line with target tick and overage split */}
+      {/* 3. Progress Line — sage fill, neutral brass (not alarming red) above target */}
       <View style={styles.progressLineWrap}>
         <ProgressLine
           value={vm.footer.eaten}
           target={vm.footer.budget}
           color={Q.accent.sage}
-          overColor={Q.accent.red}
+          overColor={Q.accent.brass}
           trackColor={Q.color.line}
           showTargetTick={true}
           height={2}
@@ -102,9 +110,6 @@ const styles = StyleSheet.create({
     lineHeight: 84,
     color: Q.color.ink,
     fontVariant: ["tabular-nums"] as unknown as ("tabular-nums")[],
-  },
-  kcalNumberOver: {
-    color: Q.accent.red,
   },
   subtitle: {
     fontFamily: Q.font.sansRegular,

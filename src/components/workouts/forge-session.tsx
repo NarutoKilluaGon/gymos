@@ -1,5 +1,9 @@
 import { Plus } from "lucide-react-native";
-import { hapticSuccess } from "@/utils/haptics";
+import { hapticLight, hapticSuccess } from "@/utils/haptics";
+import {
+  scheduleRestTimerNotification,
+  cancelRestTimerNotification,
+} from "@/services/notifications";
 import {
   useCallback,
   useEffect,
@@ -9,6 +13,7 @@ import {
   type RefObject,
 } from "react";
 import {
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -18,6 +23,7 @@ import {
 
 import { BottomBar } from "@/components/workouts/bottom-bar";
 import { ExerciseCard } from "@/components/workouts/exercise-card";
+import { getProgressionSuggestion } from "@/services/forge/progression";
 import {
   DraftScope,
   createDraftRegistry,
@@ -38,7 +44,13 @@ import { SessionHeader } from "@/components/workouts/session-header";
 import { SummaryStrip } from "@/components/workouts/summary-strip";
 import { Screen } from "@/components/ds/screen";
 import { F } from "@/constants/forge-theme";
+import { Q, alpha } from "@/constants/quiet";
 import { useLiveSession, type ForgeData } from "@/hooks/use-forge";
+import {
+  resolveEquipmentContext,
+  resolveLoadConvention,
+  resolveMeasurementKind,
+} from "@/services/data-contract";
 import { parseRepTarget } from "@/services/forge/build";
 import {
   addSet,
@@ -75,7 +87,8 @@ import {
 } from "@/services/forge/timing";
 import type { CatalogExercise } from "@/types/forge";
 import type { SessionPr, WorkoutSession } from "@/types/gymos";
-import { showUndoToast } from "@/utils/toast";
+import { updateForgeSettings } from "@/storage/repositories/forge-settings";
+import { showToast, showUndoToast } from "@/utils/toast";
 
 export {
   createDraftRegistry,
@@ -178,9 +191,16 @@ export function ForgeSession({
 
   useEffect(() => {
     if (restDone) {
-      void hapticSuccess();
+      void hapticLight();
+      void cancelRestTimerNotification();
     }
   }, [restDone]);
+
+  useEffect(() => {
+    return () => {
+      void cancelRestTimerNotification();
+    };
+  }, []);
 
   const names = useMemo(() => {
     const out: Record<string, string> = {};
@@ -207,10 +227,15 @@ export function ForgeSession({
         return result.session;
       });
 
-      if (startRest && rest > 0) setRestEnd(Date.now() + rest * 1000);
-      else setRestEnd(null);
+      if (startRest && rest > 0) {
+        setRestEnd(Date.now() + rest * 1000);
+        void scheduleRestTimerNotification(rest, Boolean((data.settings as any).restSound));
+      } else {
+        setRestEnd(null);
+        void cancelRestTimerNotification();
+      }
     },
-    [rest, update],
+    [data.settings, rest, update],
   );
 
   const finishing = useRef(false);
@@ -268,20 +293,170 @@ export function ForgeSession({
     update((current) => appendExercise(current, built, new Date()));
   };
 
-  const swapWith = (index: number, exercise: CatalogExercise) => {
-    update((current) =>
-      swapExercise(
-        current,
-        index,
-        {
-          exerciseId: exercise.id,
-          name: exercise.name,
-          bodyweight: exercise.bodyweight,
-          ...(exercise.how ? { tip: exercise.how.split(".")[0] ?? "" } : {}),
-        },
-        new Date(),
-      ),
+  const applySwap = (index: number, exercise: CatalogExercise) => {
+    const originalBlock = session.exercises[index];
+    if (!originalBlock) return;
+    const originalSnapshot = {
+      ...originalBlock,
+      sets: originalBlock.sets.map((s) => ({ ...s })),
+    };
+
+    const swapped = swapExercise(
+      session,
+      index,
+      {
+        exerciseId: exercise.id,
+        name: exercise.name,
+        bodyweight: exercise.bodyweight,
+        ...(exercise.loadType ? { loadType: exercise.loadType } : {}),
+        ...(exercise.measurementKind
+          ? { measurementKind: exercise.measurementKind }
+          : {}),
+        ...(exercise.equipmentContext
+          ? { equipmentContext: exercise.equipmentContext }
+          : {}),
+        ...(exercise.loadConvention
+          ? { loadConvention: exercise.loadConvention }
+          : {}),
+        ...(exercise.how ? { tip: exercise.how.split(".")[0] ?? "" } : {}),
+      },
+      new Date(),
     );
+    const createdReplacementId = swapped.exercises.find(
+      (ex) =>
+        ex.id !== originalBlock.id &&
+        ex.substitutedFromExerciseId === originalBlock.exerciseId &&
+        !session.exercises.some((prev) => prev.id === ex.id),
+    )?.id;
+
+    update(() => swapped);
+
+    // V01 / R09: Scoped Undo — guard BOTH split-block AND in-place swaps
+    // against discarding newly completed sets on the replacement exercise.
+    showUndoToast({
+      message: `Swapped to ${exercise.name}`,
+      onUndo: () =>
+        update((current) => {
+          const exercises = [...current.exercises];
+          const keptIdx = exercises.findIndex((e) => e.id === originalSnapshot.id);
+          if (createdReplacementId) {
+            const repIdx = exercises.findIndex((e) => e.id === createdReplacementId);
+            if (repIdx >= 0) {
+              const hasNewWork = exercises[repIdx]!.sets.some((s) => s.completed);
+              if (hasNewWork) {
+                showToast("Can't undo swap — you already logged sets on the new exercise.");
+                return current;
+              }
+              exercises.splice(repIdx, 1);
+            }
+          } else if (keptIdx >= 0) {
+            // In-place swap shares the original block ID: refuse Undo if any
+            // set on the replacement block was completed after swapping.
+            const hasNewWork = exercises[keptIdx]!.sets.some((s) => s.completed);
+            if (hasNewWork || exercises[keptIdx]!.exerciseId !== exercise.id) {
+              showToast("Can't undo swap — you already logged sets on the new exercise.");
+              return current;
+            }
+          }
+          if (keptIdx >= 0) {
+            exercises[keptIdx] = originalSnapshot;
+          }
+          return { ...current, exercises };
+        }),
+    });
+  };
+
+  // R19: For plan-linked sessions, default to "Today only" and offer
+  // "Also update plan" with a clear summary of the future template change.
+  const swapWith = (index: number, exercise: CatalogExercise) => {
+    const originalBlock = session.exercises[index];
+    if (!originalBlock) return;
+    if (session.planId && session.dayId) {
+      const planId = session.planId;
+      const dayId = session.dayId;
+      const oldExerciseId = originalBlock.exerciseId;
+      Alert.alert(
+        "Swap scope",
+        `Replace ${originalBlock.name} with ${exercise.name} for today only, or also update your future plan?`,
+        [
+          {
+            text: "Today only",
+            onPress: () => applySwap(index, exercise),
+          },
+          {
+            text: "Also update plan",
+            onPress: () => {
+              const nextMeasurementKind = resolveMeasurementKind(exercise);
+              const nextEquipmentContext = resolveEquipmentContext(exercise);
+              const nextLoadConvention = resolveLoadConvention({
+                ...exercise,
+                measurementKind: nextMeasurementKind,
+              });
+              applySwap(index, exercise);
+              void updateForgeSettings((current) => ({
+                ...current,
+                plans: current.plans.map((plan) =>
+                  plan.id !== planId
+                    ? plan
+                    : {
+                        ...plan,
+                        updatedAt: new Date().toISOString(),
+                        days: plan.days.map((day) => {
+                          if (day.id !== dayId) return day;
+                          const targetIdx =
+                            day.exercises[index]?.exerciseId === oldExerciseId
+                              ? index
+                              : day.exercises.findIndex(
+                                  (pe) => pe.exerciseId === oldExerciseId,
+                                );
+                          if (targetIdx < 0) return day;
+                          return {
+                            ...day,
+                            exercises: day.exercises.map((pe, peIdx) => {
+                              if (peIdx !== targetIdx) return pe;
+                              const prevMeasurementKind = resolveMeasurementKind({
+                                measurementKind: pe.measurementKind,
+                              });
+                              const measurementChanged =
+                                prevMeasurementKind !== nextMeasurementKind;
+                              const isNonRepKind =
+                                nextMeasurementKind === "timed" ||
+                                nextMeasurementKind === "distance";
+                              const isWeightIncompatible =
+                                measurementChanged ||
+                                nextMeasurementKind === "timed" ||
+                                nextMeasurementKind === "distance" ||
+                                nextMeasurementKind === "bodyweight_reps";
+                              return {
+                                ...pe,
+                                exerciseId: exercise.id,
+                                name: exercise.name,
+                                measurementKind: nextMeasurementKind,
+                                equipmentContext: nextEquipmentContext,
+                                loadConvention: nextLoadConvention,
+                                ...(isWeightIncompatible ? { weight: 0 } : {}),
+                                ...(measurementChanged && isNonRepKind
+                                  ? { reps: "" }
+                                  : {}),
+                                ...(measurementChanged
+                                  ? { progression: undefined }
+                                  : {}),
+                              };
+                            }),
+                          };
+                        }),
+                      },
+                ),
+              })).then(() => {
+                onChanged();
+              });
+            },
+          },
+        ],
+      );
+      return;
+    }
+    applySwap(index, exercise);
   };
 
   // Idle session detection (stale for 30+ min)
@@ -388,6 +563,17 @@ export function ForgeSession({
                   .filter((i) => i >= 0)
               : undefined;
 
+            const progression = getProgressionSuggestion({
+              exercise,
+              sessions: data.sessions,
+              unit,
+              enabled:
+                data.settings.suggestionsEnabled !== false &&
+                (data.settings as { progressionSuggestions?: boolean })
+                  .progressionSuggestions !== false,
+              equipmentPresets: data.settings.equipmentIncrements,
+            });
+
             return (
               <ExerciseCard
                 key={exercise.id}
@@ -398,6 +584,19 @@ export function ForgeSession({
                 isLinkedAbove={linkedAbove}
                 isLinkedBelow={linkedBelow}
                 highlightedSetIndices={highlightedSetIndices}
+                progressionSuggestion={progression}
+                onApplyProgression={(newWeight) => {
+                  update((current) => {
+                    const updatedExercises = [...current.exercises];
+                    const targetEx = { ...updatedExercises[index] };
+                    // R07: Never overwrite completed sets OR warm-up sets!
+                    targetEx.sets = targetEx.sets.map((s) =>
+                      s.completed || s.warmup ? s : { ...s, weight: newWeight },
+                    );
+                    updatedExercises[index] = targetEx;
+                    return { ...current, exercises: updatedExercises };
+                  });
+                }}
                 onOptionsPress={() => setSheet({ kind: "exerciseMenu", index })}
                 onAddSet={() => update((current) => addSet(current, index, new Date()))}
                 onToggleWarmup={(setIndex) =>
@@ -464,8 +663,18 @@ export function ForgeSession({
           restLeft={restLeft}
           onFinishPress={() => setSheet({ kind: "finish" })}
           onReopenPress={() => reopenSession()}
-          onAddRestSeconds={(seconds) => setRestEnd((val) => (val ?? Date.now()) + seconds * 1000)}
-          onSkipRest={() => setRestEnd(null)}
+          onAddRestSeconds={(seconds) =>
+            setRestEnd((val) => {
+              const next = (val ?? Date.now()) + seconds * 1000;
+              const remaining = Math.max(1, Math.ceil((next - Date.now()) / 1000));
+              void scheduleRestTimerNotification(remaining, Boolean((data.settings as any).restSound));
+              return next;
+            })
+          }
+          onSkipRest={() => {
+            setRestEnd(null);
+            void cancelRestTimerNotification();
+          }}
         />
 
         {/* 5. SHEETS */}
@@ -698,6 +907,7 @@ export function ForgeSession({
           names={names}
           trimmed={summary?.trimmed ?? false}
           formatPr={(pr) => `${round1(pr.weight)} ${pr.unit}×${pr.reps}`}
+          sessionId={session.id}
         />
       </Screen>
     </DraftScope>
@@ -768,7 +978,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     backgroundColor: F.card,
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.08)",
+    borderColor: alpha(Q.color.ink, 0.08),
     borderStyle: "dashed",
     marginTop: 20,
     marginBottom: 16,
