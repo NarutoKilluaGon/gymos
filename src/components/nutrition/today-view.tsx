@@ -85,12 +85,11 @@ import {
 } from "@/utils/date";
 import { showToast, showUndoToast } from "@/utils/toast";
 
+// R20: Reuse the shared 3 choices matching storage values (1 | 2 | 3) 1:1.
 const SATIETY_OPTIONS: readonly { value: FeelValue; label: string }[] = [
-  { value: 1, label: "Very light" },
-  { value: 1, label: "Light" },
-  { value: 2, label: "Good" },
-  { value: 3, label: "Heavy" },
-  { value: 3, label: "Stuffed" },
+  { value: 1, label: "Still hungry" },
+  { value: 2, label: "Just right" },
+  { value: 3, label: "Too full" },
 ];
 
 type Nourish = ReturnType<typeof useNourish>;
@@ -686,10 +685,7 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
                         {SATIETY_OPTIONS.map((item) => {
                           const active =
                             selectedFeelLabels[id] === item.label ||
-                            (!selectedFeelLabels[id] &&
-                              ((currentFeel === 1 && item.label === "Light") ||
-                                (currentFeel === 2 && item.label === "Good") ||
-                                (currentFeel === 3 && item.label === "Heavy")));
+                            (!selectedFeelLabels[id] && currentFeel === item.value);
 
                           return (
                             <Pressable

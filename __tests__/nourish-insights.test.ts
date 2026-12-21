@@ -286,9 +286,15 @@ describe("suggestions", () => {
 describe("weekly read", () => {
   const build = (meals: Meal[], extra: Partial<Parameters<typeof buildWeeklyRead>[0]> = {}) => {
     const records = buildRecords(meals, {}, {});
+    const statusMap = Object.fromEntries(
+      [...records.keys()].map((key) => [
+        key,
+        { status: "complete" as const, updatedAt: `${key}T22:00:00Z`, confirmedAt: `${key}T22:00:00Z` },
+      ]),
+    );
 
     return buildWeeklyRead({
-      days: recentDays(14, TODAY, records, settings),
+      days: recentDays(14, TODAY, records, settings, statusMap),
       settings: { kcal: 2000, protein: 120, weeklyRate: 0 },
       weightSlope: null,
       ...extra,
@@ -358,8 +364,14 @@ describe("weekly read", () => {
       [addDaysToKey(TODAY, -3)]: { Lunch: 3 as const },
     };
     const records = buildRecords(meals, feel, {});
+    const statusMap = Object.fromEntries(
+      [...records.keys()].map((key) => [
+        key,
+        { status: "complete" as const, updatedAt: `${key}T22:00:00Z`, confirmedAt: `${key}T22:00:00Z` },
+      ]),
+    );
     const read = buildWeeklyRead({
-      days: recentDays(14, TODAY, records, settings),
+      days: recentDays(14, TODAY, records, settings, statusMap),
       settings: { kcal: 2000, protein: 30, weeklyRate: 0 },
       weightSlope: null,
     });

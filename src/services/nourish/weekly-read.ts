@@ -32,11 +32,20 @@ export function buildWeeklyRead(input: {
   /** kg/week from recent weigh-ins, or null when there is no trend yet. */
   weightSlope: number | null;
 }): WeeklyRead {
-  const logged = input.days.filter((day) => day.totals !== null);
+  // R12: Use confirmed complete days only for intake comparisons and patterns.
+  // Partial days (e.g. breakfast-only) never masquerade as low-intake days.
+  const logged = input.days.filter(
+    (day) => day.status === "complete" && day.totals !== null,
+  );
+  const partialCount = input.days.filter((day) => day.status === "partial").length;
 
   if (logged.length < MIN_DAYS) {
+    const partialNote =
+      partialCount > 0
+        ? ` (${plural(partialCount, "partial day")} excluded)`
+        : "";
     return {
-      summary: `Only ${plural(logged.length, "day")} logged in the last two weeks, which is too little to spot patterns. Log a few more days and this read will get sharper.`,
+      summary: `Only ${plural(logged.length, "complete day")} confirmed in the last two weeks${partialNote}, which is too little to spot intake patterns. Confirm a few more complete days and this read will get sharper.`,
       actions: [],
       basedOnDays: logged.length,
     };

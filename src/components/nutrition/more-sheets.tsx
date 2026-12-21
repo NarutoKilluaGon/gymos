@@ -111,17 +111,36 @@ function CardioForm({
       setText(`${label} `);
       return;
     }
-    // If text already has time/distance, prepend or replace activity
-    const hasActivity = CARDIO_ACTIVITIES.some((a) =>
-      a.aliases.some((al) => new RegExp(`\\b${al}\\b`, "i").test(clean)),
-    );
-    if (!hasActivity) {
-      setText(`${label} ${clean}`);
-    } else {
-      // Replace existing activity
-      setText(`${label} ${clean}`);
+    // R06: Actually replace an existing activity alias instead of prepending.
+    let replaced = clean;
+    let found = false;
+    for (const act of CARDIO_ACTIVITIES) {
+      for (const alias of act.aliases) {
+        const re = new RegExp(`\\b${alias.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&")}\\b`, "i");
+        if (re.test(replaced)) {
+          replaced = replaced.replace(re, label).replace(/\s+/g, " ").trim();
+          found = true;
+          break;
+        }
+      }
+      if (found) break;
     }
+    setText(found ? replaced : `${label} ${clean}`);
   };
+
+  // Live synchronous estimate for Save eligibility so rapid edits inside the
+  // 400 ms debounce window never save stale duration/activity/kcal.
+  const canSaveLive = useMemo(() => {
+    if (hasOverride) return true;
+    const live = estimateCardio(text, weightKg);
+    return Boolean(
+      live &&
+        (live.minutes > 0 ||
+          (live.distanceKm !== undefined && live.distanceKm > 0) ||
+          (live.steps !== undefined && live.steps > 0) ||
+          live.kcal > 0),
+    );
+  }, [hasOverride, text, weightKg]);
 
   return (
     <View>
@@ -182,24 +201,30 @@ function CardioForm({
       />
       <View style={s.buttons}>
         <Button
-          label={kcal > 0 ? `Save ${kcal} kcal` : "Save"}
+          label={kcal > 0 ? `Save ${kcal} kcal` : "Save activity"}
           busy={busy}
-          disabled={kcal <= 0}
+          disabled={!canSaveLive}
           onPress={() => {
             setBusy(true);
-            const savedName = estimate
-              ? `${estimate.name} · ${estimate.detail}`
+            // R06: Always parse the CURRENT text synchronously on submit so a
+            // rapid edit inside the 400 ms debounce window never saves stale data.
+            const latestEstimate = estimateCardio(text, weightKg);
+            const finalKcal = hasOverride
+              ? Math.round(override)
+              : (latestEstimate?.kcal ?? 0);
+            const savedName = latestEstimate
+              ? `${latestEstimate.name} · ${latestEstimate.detail}`
               : (text.trim() || "Cardio");
 
             void onSave({
-              activity: estimate?.activity ?? "other",
+              activity: latestEstimate?.activity ?? "other",
               name: savedName,
-              detail: estimate?.detail ?? "",
-              minutes: estimate?.minutes ?? 0,
-              durationMin: estimate?.minutes ?? 0,
-              distanceKm: estimate?.distanceKm,
-              steps: estimate?.steps,
-              kcal,
+              detail: latestEstimate?.detail ?? "",
+              minutes: latestEstimate?.minutes ?? 0,
+              durationMin: latestEstimate?.minutes ?? 0,
+              distanceKm: latestEstimate?.distanceKm,
+              steps: latestEstimate?.steps,
+              kcal: finalKcal,
             }).finally(() => setBusy(false));
           }}
         />

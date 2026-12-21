@@ -237,15 +237,15 @@ export function lenientDraftFromEstimate(food: EstimatedFood): DraftItem {
  * or 25,000ms (25s) for warm requests (matching proxy's 22s total budget).
  * The proxy handles internal upstream retry; client avoids duplicate requests.
  */
-async function fetchWithRetry(
+async function fetchAllWithRetry(
   segment: string,
   provider: DescriptionAiProvider,
   fresh?: boolean,
-): Promise<EstimatedFood | null> {
+): Promise<EstimatedFood[]> {
   const timeoutMs = isProxyCold() ? 45_000 : 25_000;
-  return new Promise<EstimatedFood | null>(async (resolve) => {
+  return new Promise<EstimatedFood[]>(async (resolve) => {
     const timer = setTimeout(() => {
-      resolve(null);
+      resolve([]);
     }, timeoutMs);
 
     try {
@@ -254,17 +254,73 @@ async function fetchWithRetry(
         fresh ? { fresh: true } : undefined,
       );
       clearTimeout(timer);
-      if (est.foods.length > 0 && !est.foods[0]!.unresolved) {
+      const validFoods = est.foods.filter((f) => Boolean(f) && !f.unresolved);
+      if (validFoods.length > 0) {
         markProxyActive();
-        resolve(est.foods[0]!);
+        resolve(validFoods);
       } else {
-        resolve(null);
+        resolve([]);
       }
     } catch {
       clearTimeout(timer);
-      resolve(null);
+      resolve([]);
     }
   });
+}
+
+async function fetchWithRetry(
+  segment: string,
+  provider: DescriptionAiProvider,
+  fresh?: boolean,
+): Promise<EstimatedFood | null> {
+  const all = await fetchAllWithRetry(segment, provider, fresh);
+  return all[0] ?? null;
+}
+
+/**
+ * R17: Resolve a segment preserving ALL valid food items returned by the AI
+ * provider (never silently dropping item #2+ from a multi-food response).
+ */
+export async function resolveSegmentItems(
+  segment: string,
+  provider: DescriptionAiProvider,
+  fresh?: boolean,
+): Promise<DraftItem[]> {
+  const foods = await fetchAllWithRetry(segment, provider, fresh);
+  if (foods.length === 0) return [];
+
+  const items: DraftItem[] = [];
+  for (const est of foods) {
+    const entry = matchFoodEntry(est.name, 3);
+    let item: DraftItem;
+    if (entry && isSameUnit(est.unit, entry.unit)) {
+      const scaled = scalePortionMacros(entry, est.estimatedAmount);
+      item = {
+        name: entry.name,
+        qty: `${formatAmount(est.estimatedAmount)} ${entry.unit}`.trim(),
+        calories: scaled.calories,
+        protein: scaled.protein,
+        carbs: scaled.carbs,
+        fat: scaled.fat,
+        confidence: 0.85,
+        multiplier: 1,
+        source: "catalog",
+        entryId: entry.id,
+        provenance: { category: "food_database", sourceId: entry.id },
+      };
+    } else {
+      item = lenientDraftFromEstimate(est);
+      item.provenance = {
+        category: "ai_estimate",
+        portionQuality: "user_estimate",
+      };
+    }
+    if (isPlausibleItem(item)) {
+      items.push(item);
+    }
+  }
+
+  return items;
 }
 
 /**
