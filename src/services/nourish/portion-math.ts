@@ -56,6 +56,27 @@ function canonicalUnit(raw?: string): string {
   return normalizeUnit(lower);
 }
 
+/** Remember one named household portion without replacing other portion sizes. */
+export function withNamedPortion(
+  basis: NutritionBasis,
+  unit: string,
+  measure: number,
+): NutritionBasis {
+  const canonical = canonicalUnit(unit) || "serving";
+  const isMass = basis.kind === "per_100g";
+  const portion = isMass ? { unit: canonical, massG: measure } : { unit: canonical, volumeMl: measure };
+  return {
+    ...basis,
+    ...(canonical === "serving"
+      ? isMass ? { servingMassG: measure } : { servingVolumeMl: measure }
+      : {}),
+    namedPortions: [
+      ...(basis.namedPortions ?? []).filter((p) => canonicalUnit(p.unit) !== canonical),
+      ...(canonical === "serving" ? [] : [portion]),
+    ],
+  };
+}
+
 /**
  * Validate a user-entered portion quantity. Rejects negative, zero, NaN,
  * Infinity, or non-numeric values with an editable error message.
@@ -256,6 +277,16 @@ export function resolvePortionScale(input: {
       reason: "needs_conversion",
       message: `Volume for 1 ${baseUnit || "serving"} is unknown. Enter its ml or log a serving multiplier.`,
     };
+  }
+
+  // Household measures are food- and unit-specific: a bowl is not a serving.
+  const named = input.basis?.namedPortions?.find(
+    (portion) => canonicalUnit(portion.unit) === eatenUnit,
+  );
+  const measure = baseUnit in MASS_TO_G ? named?.massG : named?.volumeMl;
+  if (isBaseMetric && typeof measure === "number" && Number.isFinite(measure) && measure > 0) {
+    const baseMeasure = base.baseAmount * (MASS_TO_G[baseUnit] ?? VOLUME_TO_ML[baseUnit]!);
+    return { ok: true, factor: eatenAmt * measure / baseMeasure, displayQty };
   }
 
   // 4. Matching non-metric unit (e.g. roti -> roti, serving -> serving, bowl -> bowl).

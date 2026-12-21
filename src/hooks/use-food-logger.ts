@@ -15,6 +15,7 @@ import {
 import {
   resolvePortionScale,
   scaleAllNutrients,
+  withNamedPortion,
 } from "@/services/nourish/portion-math";
 import { pickSlot, slotFromText } from "@/services/nourish/slots";
 import {
@@ -114,6 +115,7 @@ export function useFoodLogger(input: {
   // synchronous and free of React state-updater side effects.
   const requestIdRef = useRef(0);
   const reviewRef = useRef<ReviewState | null>(null);
+  const rememberedFoods = useRef(new Map<string, { original: SavedFood; updated: SavedFood }>());
   const savingRef = useRef(false);
 
   const setReview = useCallback(
@@ -205,7 +207,10 @@ export function useFoodLogger(input: {
       const requestId = ++requestIdRef.current;
 
       // Step 1: Instant local resolution (≤ 50ms)
-      const { resolutions, unknownSegments } = await resolveStage1(rawSegments, saved);
+      const { resolutions, unknownSegments } = await resolveStage1(rawSegments, saved.map((food) => {
+        const remembered = rememberedFoods.current.get(food.id);
+        return remembered?.original === food ? remembered.updated : food;
+      }));
       // Bail if a newer request started while Stage 1 was running.
       if (requestIdRef.current !== requestId) return false;
 
@@ -496,27 +501,16 @@ export function useFoodLogger(input: {
       const conv = target?.needsConversion;
       if (!current || !target || !conv) return false;
 
-      const savedFood = saved.find((f) => f.id === conv.savedFoodId);
-      if (!savedFood) return false;
+      const original = saved.find((f) => f.id === conv.savedFoodId);
+      if (!original) return false;
+      const remembered = rememberedFoods.current.get(original.id);
+      const savedFood = remembered?.original === original ? remembered.updated : original;
 
-      const nextBasis =
-        conv.basisKind === "per_100ml"
-          ? {
-              kind: "per_100ml" as const,
-              servingVolumeMl: measurePerServing,
-              ...(savedFood.basis?.label ? { label: savedFood.basis.label } : {}),
-              ...(savedFood.basis?.servingMassG
-                ? { servingMassG: savedFood.basis.servingMassG }
-                : {}),
-            }
-          : {
-              kind: "per_100g" as const,
-              servingMassG: measurePerServing,
-              ...(savedFood.basis?.label ? { label: savedFood.basis.label } : {}),
-              ...(savedFood.basis?.servingVolumeMl
-                ? { servingVolumeMl: savedFood.basis.servingVolumeMl }
-                : {}),
-            };
+      const nextBasis = withNamedPortion(
+        savedFood.basis ?? { kind: conv.basisKind },
+        conv.eatenUnit,
+        measurePerServing,
+      );
 
       const draft = savedFoodToDraft({ ...savedFood, basis: nextBasis });
       const scale = resolvePortionScale({
@@ -533,7 +527,14 @@ export function useFoodLogger(input: {
       draft.qty = scale.displayQty;
 
       if (saveAsServing) {
-        await updateSavedFood(savedFood.id, { basis: nextBasis });
+        try {
+          const updated = await updateSavedFood(savedFood.id, { basis: nextBasis });
+          if (!updated) return false;
+          rememberedFoods.current.set(savedFood.id, { original, updated: { ...savedFood, ...updated } });
+        } catch {
+          showToast("Couldn't save this portion size. Please try again.");
+          return false;
+        }
       }
 
       setReview((prev) => {

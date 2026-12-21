@@ -417,8 +417,9 @@ export async function resolveStage1(
           // V02: Missing personal serving conversion MUST ask the user —
           // never let AI bypass the conversion guard.
           const needsConversion: ConversionPromptInfo | undefined =
-            savedFood.basis?.kind === "per_100g" ||
-            savedFood.basis?.kind === "per_100ml"
+            scale.reason === "needs_conversion" &&
+            (savedFood.basis?.kind === "per_100g" ||
+            savedFood.basis?.kind === "per_100ml")
               ? {
                   savedFoodId: savedFood.id,
                   savedFoodName: savedFood.name,

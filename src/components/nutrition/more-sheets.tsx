@@ -88,10 +88,11 @@ function CardioForm({
   const [kcalText, setKcalText] = useState("");
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const savedBatchRef = useRef<{ key: string; indices: Set<number> }>({
-    key: "",
-    indices: new Set(),
-  });
+  // Successful rows survive text edits, reordering and calorie-override changes.
+  // Occurrence suffixes keep two intentionally identical activities distinct.
+  const savedRows = useRef(new Map<string, number>());
+  const savingRef = useRef(false);
+  const completedRef = useRef(false);
 
   useEffect(() => {
     const delay = process.env.NODE_ENV === "test" ? 0 : 400;
@@ -157,6 +158,7 @@ function CardioForm({
         label="What did you do?"
         value={text}
         onChangeText={setText}
+        editable={!busy}
         placeholder="30 min walk, 5 km run, 10 min elliptical"
         autoFocus
       />
@@ -217,6 +219,7 @@ function CardioForm({
         label="Calories burned (optional override)"
         value={kcalText}
         onChangeText={setKcalText}
+        editable={!busy}
         keyboardType="number-pad"
         placeholder={estimate ? String(estimate.kcal) : "kcal"}
       />
@@ -227,7 +230,8 @@ function CardioForm({
           busy={busy}
           disabled={!canSaveLive}
           onPress={() => {
-            if (busy) return;
+            if (savingRef.current || completedRef.current) return;
+            savingRef.current = true;
             setBusy(true);
             setSaveError(null);
             // V04 / R06: Always parse the CURRENT text synchronously into ALL
@@ -243,47 +247,8 @@ function CardioForm({
                   ? [fallbackSingle]
                   : [];
 
-            const batchKey = `${text.trim()}|${kcalText.trim()}`;
-            if (savedBatchRef.current.key !== batchKey) {
-              savedBatchRef.current = { key: batchKey, indices: new Set() };
-            }
-            const alreadySaved = savedBatchRef.current.indices;
-
-            const saveAll = async () => {
-              if (toSave.length === 0) {
-                if (alreadySaved.has(0)) {
-                  onComplete();
-                  return;
-                }
-                const ok = await onSave({
-                  activity: "other",
-                  name: text.trim() || "Cardio",
-                  detail: "",
-                  minutes: 0,
-                  durationMin: 0,
-                  kcal: hasOverride ? Math.round(override) : 0,
-                });
-                if (ok) {
-                  alreadySaved.add(0);
-                  onComplete();
-                } else {
-                  setSaveError("Couldn't save this activity. Tap Save to retry.");
-                }
-                return;
-              }
-              const totalBaseKcal = toSave.reduce((sum, seg) => sum + seg.kcal, 0);
-              let failedCount = 0;
-              for (let i = 0; i < toSave.length; i++) {
-                if (alreadySaved.has(i)) continue;
-                const seg = toSave[i]!;
-                const segKcal = hasOverride
-                  ? toSave.length === 1
-                    ? Math.round(override)
-                    : totalBaseKcal > 0
-                      ? Math.round((seg.kcal / totalBaseKcal) * override)
-                      : Math.round(override / toSave.length)
-                  : seg.kcal;
-                const ok = await onSave({
+            const entries: Omit<CardioLog, "id" | "loggedAt">[] = toSave.length
+              ? toSave.map((seg) => ({
                   activity: seg.activity,
                   name: `${seg.name} · ${seg.detail}`,
                   detail: seg.detail,
@@ -291,28 +256,66 @@ function CardioForm({
                   durationMin: seg.minutes,
                   distanceKm: seg.distanceKm,
                   steps: seg.steps,
-                  kcal: segKcal,
-                });
-                if (ok) {
-                  alreadySaved.add(i);
-                } else {
-                  failedCount += 1;
+                  kcal: seg.kcal,
+                }))
+              : [{ activity: "other", name: text.trim() || "Cardio", detail: "", minutes: 0, durationMin: 0, kcal: 0 }];
+            const occurrences = new Map<string, number>();
+            const rows = entries.map((entry) => {
+              const fingerprint = JSON.stringify({ ...entry, kcal: undefined });
+              const occurrence = occurrences.get(fingerprint) ?? 0;
+              occurrences.set(fingerprint, occurrence + 1);
+              return { key: `${fingerprint}:${occurrence}`, fingerprint, entry };
+            });
+            const pending = rows.filter((row) => !savedRows.current.has(row.key));
+            const savedKcal = rows.reduce((sum, row) => sum + (savedRows.current.get(row.key) ?? 0), 0);
+            const remainingKcal = Math.round(override) - savedKcal;
+
+            const saveAll = async () => {
+              if (hasOverride && pending.length > 0 && remainingKcal < 0) {
+                setSaveError(`Already saved ${savedKcal} kcal. Enter a total of at least that much, or edit the saved activities in history.`);
+                return;
+              }
+              const totalBaseKcal = pending.reduce((sum, row) => sum + row.entry.kcal, 0);
+              let cumulativeWeight = 0;
+              let allocatedKcal = 0;
+              let failedCount = 0;
+              for (const row of pending) {
+                let entry = row.entry;
+                if (hasOverride) {
+                  cumulativeWeight += totalBaseKcal > 0 ? entry.kcal : 1;
+                  const allocatedTotal = Math.round(remainingKcal * cumulativeWeight / (totalBaseKcal || pending.length));
+                  entry = { ...entry, kcal: allocatedTotal - allocatedKcal };
+                  allocatedKcal = allocatedTotal;
                 }
+                let ok = false;
+                try {
+                  ok = await onSave(entry);
+                } catch {
+                  // A rejected save must leave the draft recoverable too.
+                }
+                if (ok) {
+                  // Identical rows are interchangeable: retain a count of successes,
+                  // even when an earlier occurrence failed and is later removed.
+                  let occurrence = 0;
+                  while (savedRows.current.has(`${row.fingerprint}:${occurrence}`)) occurrence += 1;
+                  savedRows.current.set(`${row.fingerprint}:${occurrence}`, entry.kcal);
+                } else failedCount += 1;
               }
               if (failedCount === 0) {
-                savedBatchRef.current = { key: "", indices: new Set() };
+                completedRef.current = true;
                 onComplete();
               } else {
-                const savedCount = alreadySaved.size;
-                setSaveError(
-                  savedCount > 0
-                    ? `Saved ${savedCount} of ${toSave.length} activities. Tap Save to retry the rest.`
-                    : "Couldn't save. Tap Save to retry.",
-                );
+                const savedCount = rows.length - failedCount;
+                setSaveError(savedCount > 0
+                  ? `Saved ${savedCount} of ${rows.length} activities. Edit or retry the rest. Saved activities won't be added again; edit them in history.`
+                  : "Couldn't save. Edit or tap Save to retry.");
               }
             };
 
-            void saveAll().finally(() => setBusy(false));
+            void saveAll().finally(() => {
+              savingRef.current = false;
+              setBusy(false);
+            });
           }}
         />
         <Button label="Cancel" kind="ghost" onPress={onCancel} />

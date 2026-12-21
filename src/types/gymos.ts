@@ -250,6 +250,8 @@ export type NutritionBasis = {
   kind: NutritionBasisKind;
   servingMassG?: number;
   servingVolumeMl?: number;
+  /** Food-specific household measures; never shared across different units. */
+  namedPortions?: { unit: string; massG?: number; volumeMl?: number }[];
   label?: string;
   state?: FoodState;
 };
