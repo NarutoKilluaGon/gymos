@@ -166,6 +166,11 @@ function finalize(items: DraftItem[], eatingOut: boolean): DraftItem[] {
 const AI_ESTIMATE_CACHE_KEY = "@gymos/ai-estimate-cache";
 let memoryAiCache: Map<string, DraftItem> | null = null;
 
+/** Reset in-memory AI estimate cache (used by privacy clear & tests). */
+export function clearAiCacheMemory(): void {
+  memoryAiCache = null;
+}
+
 async function getAiCache(): Promise<Map<string, DraftItem>> {
   if (memoryAiCache) return memoryAiCache;
   memoryAiCache = new Map();
@@ -284,7 +289,53 @@ export async function resolveStage1(
   for (let i = 0; i < segments.length; i++) {
     const segment = segments[i]!;
     const parsed = parseLeadingQuantity(segment);
-    const candidateName = parsed.name || segment;
+    const baseName = parsed.name || segment;
+    // R03: preserve extracted raw/cooked state in catalog/saved lookups so
+    // "200 g rice (raw)" resolves as raw rice instead of cooked rice.
+    const candidateName =
+      parsed.state && !new RegExp(`\\b${parsed.state}\\b`, "i").test(baseName)
+        ? `${baseName} ${parsed.state}`
+        : baseName;
+
+    // R03: Honor invalid (-2 eggs, 0 rotis) and ambiguous (few almonds) flags.
+    // Never fall through to default amount = 1!
+    if (parsed.invalidQuantity) {
+      resolutions.push({
+        segment,
+        status: "needs-input",
+        reason: `Invalid quantity in "${segment}". Enter a positive amount.`,
+      });
+      unknownSegments.push({ segment, index: i });
+      continue;
+    }
+
+    if (parsed.ambiguousQuantity) {
+      resolutions.push({
+        segment,
+        status: "needs-input",
+        reason: `Specify how much "${baseName}" you had.`,
+      });
+      unknownSegments.push({ segment, index: i });
+      continue;
+    }
+
+    const applyUserOverrides = (item: DraftItem): DraftItem => {
+      let next = item;
+      if (parsed.explicitKcal !== undefined) {
+        next = {
+          ...next,
+          calories: parsed.explicitKcal,
+          assumption: `Using your stated ${parsed.explicitKcal} kcal.`,
+        };
+      }
+      if (parsed.isRange && parsed.rangeMin !== undefined && parsed.rangeMax !== undefined) {
+        next = {
+          ...next,
+          assumption: `Range ${parsed.rangeMin}–${parsed.rangeMax} (midpoint used — please confirm).`,
+        };
+      }
+      return next;
+    };
 
     // 1. Exact saved food — use the single shared portion conversion engine
     //    so all known macros and micronutrients scale together and unknown
@@ -317,18 +368,33 @@ export async function resolveStage1(
       resolutions.push({
         segment,
         status: "matched",
-        item: draft,
+        item: applyUserOverrides(draft),
       });
       continue;
     }
 
     // 2. Exact catalog match from food-db (minScore 3) or data/foods
-    const local = resolveSegmentLocally(segment, [...saved]);
+    // Pass state-qualified segment when raw/cooked was extracted from parentheses
+    // (try "raw rice" prefix form as well as "rice raw" suffix form).
+    const statePrefixName =
+      parsed.state && !new RegExp(`\\b${parsed.state}\\b`, "i").test(baseName)
+        ? `${parsed.state} ${baseName}`
+        : candidateName;
+    const lookupSegment = parsed.state
+      ? [
+          parsed.amount !== undefined ? String(parsed.amount) : "",
+          parsed.unit ?? "",
+          statePrefixName,
+        ]
+          .filter(Boolean)
+          .join(" ")
+      : segment;
+    const local = resolveSegmentLocally(lookupSegment, [...saved]);
     if (!local.unresolved) {
       resolutions.push({
         segment,
         status: "matched",
-        item: fromEstimated(local),
+        item: applyUserOverrides(fromEstimated(local)),
       });
       continue;
     }
@@ -352,7 +418,7 @@ export async function resolveStage1(
       resolutions.push({
         segment,
         status: "matched",
-        item: {
+        item: applyUserOverrides({
           name: def.name,
           qty: formattedQty,
           calories: macros.calories,
@@ -362,27 +428,49 @@ export async function resolveStage1(
           confidence: 0.85,
           multiplier: 1,
           source: "catalog",
-        },
+        }),
       });
       continue;
     }
 
-    // 3. AI Estimate Cache
+    // 3. AI Estimate Cache — R02: scale cached base to the requested quantity!
+    // Never return a cached 1-bowl total when the user asked for 2 bowls.
     const norm = segment.toLowerCase().trim();
     const normName = normalizeFoodName(candidateName);
     const normUnit = extractFoodUnit(parsed.unit || segment);
     const batchKey = `${normName}|${normUnit}`;
-    const cached =
-      cache.get(norm) ??
-      (batchKey ? cache.get(batchKey) : undefined) ??
-      (parsed.name ? cache.get(parsed.name.toLowerCase().trim()) : undefined);
-    if (cached) {
+    const exactCached = cache.get(norm);
+    if (exactCached) {
       resolutions.push({
         segment,
         status: "estimated",
-        item: { ...cached },
+        item: applyUserOverrides({ ...exactCached }),
       });
       continue;
+    }
+    const baseCached =
+      (batchKey ? cache.get(batchKey) : undefined) ??
+      (parsed.name ? cache.get(parsed.name.toLowerCase().trim()) : undefined);
+    if (baseCached && parsed.amount !== undefined && parsed.amount > 0) {
+      const scale = resolvePortionScale({
+        basis: baseCached.basis,
+        savedQty: baseCached.qty,
+        eatenAmount: parsed.amount,
+        eatenUnit: parsed.unit,
+      });
+      if (scale.ok) {
+        const scaled = scaleAllNutrients(baseCached, scale.factor);
+        resolutions.push({
+          segment,
+          status: "estimated",
+          item: applyUserOverrides({
+            ...scaled,
+            qty: scale.displayQty,
+            multiplier: 1,
+          }),
+        });
+        continue;
+      }
     }
 
     // 4. Unknown segment: placeholder for Stage 2 AI or manual entry

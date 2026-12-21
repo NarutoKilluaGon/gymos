@@ -52,11 +52,20 @@ export function splitDescriptionSegments(description: string): string[] {
   for (const { pattern, replacement } of COMBINED_DISH_CONJUNCTIONS) {
     text = text.replace(pattern, replacement);
   }
+  // Protect thousands separators inside numbers ("1,000 g rice", "10,000 steps").
+  text = text.replace(/(\d),(?=\d{3}\b)/g, "$1__NUM_COMMA__");
   // Protect "coffee with no sugar" / "curd with less salt" from splitting on "with".
   text = text.replace(NON_FOOD_MODIFIER_WITH, " __WITH_MOD__ ");
   return text
     .split(/\r?\n+|[;,+&]+|\.\s+|\s+(?:and|with|plus)\s+/i)
-    .map((part) => stripSlotPhrase(part.replace(/__WITH_MOD__/g, "with").trim()))
+    .map((part) =>
+      stripSlotPhrase(
+        part
+          .replace(/__NUM_COMMA__/g, "")
+          .replace(/__WITH_MOD__/g, "with")
+          .trim(),
+      ),
+    )
     .filter((part) => part.length > 0);
 }
 

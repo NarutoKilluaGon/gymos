@@ -70,6 +70,8 @@ export type SavedFood = {
   /** Personal household portion (e.g. "My katori"). */
   pinned?: boolean;
   hidden?: boolean;
+  /** Most recently logged display portion (never overwrites the nutrient base). */
+  lastPortionQty?: string;
   createdAt: Timestamp;
   archived?: boolean;
 } & Micronutrients;
@@ -262,36 +264,52 @@ export async function rememberFoods(
         }
       }
 
+      const currentHasExplicitBase =
+        current?.basis !== undefined &&
+        (current.basis.kind === "per_100g" ||
+          current.basis.kind === "per_100ml" ||
+          current.basis.kind === "per_serving");
+
+      // R01: NEVER overwrite an explicit nutrition base (e.g. 300 kcal / 100 g)
+      // with a scaled diary total (e.g. 450 kcal for 150 g). Only update usage
+      // count, timestamp, and preferred last portion label.
+      if (current && currentHasExplicitBase) {
+        existing[index] = {
+          ...current,
+          uses: (current.uses ?? 0) + 1,
+          lastUsedAt: now,
+          lastPortionQty: food.qty,
+        };
+        continue;
+      }
+
       const nextConfidence =
         typeof food.confidence === "number" && Number.isFinite(food.confidence)
           ? food.confidence
           : current?.confidence;
 
+      // R10: Start from identity fields only (never inherit stale unknown
+      // micronutrients like old `iron` when the new entry omits them).
       const next: SavedFood = {
-        ...(current ?? { id: createId(), createdAt: now }),
+        id: current?.id ?? createId(),
+        createdAt: current?.createdAt ?? now,
         name: current?.name ?? food.name,
+        ...(current?.slot ? { slot: current.slot } : {}),
+        ...(current?.pinned ? { pinned: true } : {}),
+        ...(current?.hidden ? { hidden: true } : {}),
         ...nutrition,
         qty: food.qty,
+        lastPortionQty: food.qty,
         ...(nextConfidence !== undefined ? { confidence: nextConfidence } : {}),
-        ...(food.provenance
-          ? { provenance: food.provenance }
-          : current?.provenance
-            ? { provenance: current.provenance }
-            : {}),
-        ...(food.basis
-          ? { basis: food.basis }
-          : current?.basis
-            ? { basis: current.basis }
-            : {}),
+        ...(food.provenance ? { provenance: food.provenance } : {}),
+        ...(food.basis ? { basis: food.basis } : {}),
         ...(food.recipeGroupId ? { recipeGroupId: food.recipeGroupId } : {}),
         ...(food.recipeVersion !== undefined
           ? { recipeVersion: food.recipeVersion }
           : {}),
         ...(food.nutrientCoverage
           ? { nutrientCoverage: food.nutrientCoverage }
-          : current?.nutrientCoverage
-            ? { nutrientCoverage: current.nutrientCoverage }
-            : {}),
+          : {}),
         uses: (current?.uses ?? 0) + 1,
         lastUsedAt: now,
       };

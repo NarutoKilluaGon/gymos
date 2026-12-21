@@ -259,10 +259,37 @@ export function resolvePortionScale(input: {
   }
 
   // 4. Matching non-metric unit (e.g. roti -> roti, serving -> serving, bowl -> bowl).
-  //    If the user asks for "serving(s)" on a per-100g/per-100ml food without a
-  //    defined serving weight/volume, ask for clarification instead of dividing 1 / 100.
+  //    If the user asks for "serving(s)" on a per-100g/per-100ml food:
+  //    - If an explicit personal servingMassG / servingVolumeMl was saved, USE IT.
+  //    - Otherwise ask for clarification instead of dividing 1 / 100.
   if (eatenUnit === "serving" || eatenUnit === "servings") {
     if (isBaseMetric) {
+      if (
+        baseUnit in MASS_TO_G &&
+        typeof input.basis?.servingMassG === "number" &&
+        Number.isFinite(input.basis.servingMassG) &&
+        input.basis.servingMassG > 0
+      ) {
+        const baseG = base.baseAmount * MASS_TO_G[baseUnit]!;
+        return {
+          ok: true,
+          factor: (eatenAmt * input.basis.servingMassG) / baseG,
+          displayQty,
+        };
+      }
+      if (
+        baseUnit in VOLUME_TO_ML &&
+        typeof input.basis?.servingVolumeMl === "number" &&
+        Number.isFinite(input.basis.servingVolumeMl) &&
+        input.basis.servingVolumeMl > 0
+      ) {
+        const baseMl = base.baseAmount * VOLUME_TO_ML[baseUnit]!;
+        return {
+          ok: true,
+          factor: (eatenAmt * input.basis.servingVolumeMl) / baseMl,
+          displayQty,
+        };
+      }
       return {
         ok: false,
         reason: "needs_conversion",
