@@ -55,6 +55,11 @@ export function buildWeeklyRead(input: {
     logged.reduce((sum, day) => sum + pick(day), 0) / logged.length;
   const avgCalories = mean((day) => day.totals?.calories ?? 0);
   const avgProtein = mean((day) => day.totals?.protein ?? 0);
+  // R12: Compare each complete day against the target effective on THAT date
+  // when historical targets are available (fallback to current settings).
+  const avgProteinTarget = mean(
+    (day) => day.proteinTarget ?? input.settings.protein,
+  );
   const onTarget = daysOnTarget(logged);
   const { rows, weakest } = mealByMeal(logged);
 
@@ -65,17 +70,17 @@ export function buildWeeklyRead(input: {
     notes.push(`Recent weight trend: ${input.weightSlope >= 0 ? "+" : ""}${input.weightSlope.toFixed(2)} kg/week. This alone does not tell us how to change your calorie target.`);
   }
 
-  if (avgProtein < input.settings.protein * 0.9) {
+  if (avgProtein < avgProteinTarget * 0.9) {
     actions.push({
       do: weakest
         ? `Review your protein logs, starting with ${weakest.slot}`
         : "Review your protein logs",
       why: weakest
-        ? `Your logs average ${round(avgProtein)}g against a ${input.settings.protein}g target, and ${weakest.slot} is your lightest meal at ${round(weakest.protein)}g. Check for missing entries before changing what you eat.`
-        : `Your logs average ${round(avgProtein)}g against a ${input.settings.protein}g target. Check for missing entries before changing what you eat.`,
+        ? `Your logs average ${round(avgProtein)}g against a ${round(avgProteinTarget)}g target, and ${weakest.slot} is your lightest meal at ${round(weakest.protein)}g. Check for missing entries before changing what you eat.`
+        : `Your logs average ${round(avgProtein)}g against a ${round(avgProteinTarget)}g target. Check for missing entries before changing what you eat.`,
     });
   } else {
-    notes.push(`Logged protein averages ${round(avgProtein)}g a day against your ${input.settings.protein}g target.`);
+    notes.push(`Logged protein averages ${round(avgProtein)}g a day against your ${round(avgProteinTarget)}g target.`);
   }
 
   const hungry = rows.find((row) => {

@@ -144,7 +144,8 @@ export function recentFoods(meals: readonly Meal[], dayKey: string): Meal[] {
     .slice(0, 6);
 }
 
-/** Reuse the confirmed portion, without re-estimating or increasing confidence. */
+/** Reuse the confirmed portion, without re-estimating or increasing confidence.
+ *  Preserves provenance, basis, recipe identity/version, and nutrient coverage. */
 export function recentFoodToDraft(meal: Meal): DraftItem {
   return {
     name: meal.name,
@@ -158,5 +159,14 @@ export function recentFoodToDraft(meal: Meal): DraftItem {
     multiplier: 1,
     source: "recent",
     note: "From your previous log. Check the portion before saving.",
+    ...(meal.provenance ? { provenance: meal.provenance } : {}),
+    ...(meal.basis ? { basis: meal.basis } : {}),
+    ...(meal.recipeId ? { recipeId: meal.recipeId } : {}),
+    ...(typeof meal.recipeVersion === "number"
+      ? { recipeVersion: meal.recipeVersion }
+      : {}),
+    ...(meal.nutrientCoverage
+      ? { nutrientCoverage: meal.nutrientCoverage }
+      : {}),
   };
 }

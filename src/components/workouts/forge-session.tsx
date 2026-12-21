@@ -13,6 +13,7 @@ import {
   type RefObject,
 } from "react";
 import {
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -81,6 +82,7 @@ import {
 } from "@/services/forge/timing";
 import type { CatalogExercise } from "@/types/forge";
 import type { SessionPr, WorkoutSession } from "@/types/gymos";
+import { updateForgeSettings } from "@/storage/repositories/forge-settings";
 import { showToast, showUndoToast } from "@/utils/toast";
 
 export {
@@ -286,7 +288,7 @@ export function ForgeSession({
     update((current) => appendExercise(current, built, new Date()));
   };
 
-  const swapWith = (index: number, exercise: CatalogExercise) => {
+  const applySwap = (index: number, exercise: CatalogExercise) => {
     const originalBlock = session.exercises[index];
     if (!originalBlock) return;
     const originalSnapshot = {
@@ -357,6 +359,65 @@ export function ForgeSession({
           return { ...current, exercises };
         }),
     });
+  };
+
+  // R19: For plan-linked sessions, default to "Today only" and offer
+  // "Also update plan" with a clear summary of the future template change.
+  const swapWith = (index: number, exercise: CatalogExercise) => {
+    const originalBlock = session.exercises[index];
+    if (!originalBlock) return;
+    if (session.planId && session.dayId) {
+      const planId = session.planId;
+      const dayId = session.dayId;
+      const oldExerciseId = originalBlock.exerciseId;
+      Alert.alert(
+        "Swap scope",
+        `Replace ${originalBlock.name} with ${exercise.name} for today only, or also update your future plan?`,
+        [
+          {
+            text: "Today only",
+            onPress: () => applySwap(index, exercise),
+          },
+          {
+            text: "Also update plan",
+            onPress: () => {
+              applySwap(index, exercise);
+              void updateForgeSettings((current) => ({
+                ...current,
+                plans: current.plans.map((plan) =>
+                  plan.id !== planId
+                    ? plan
+                    : {
+                        ...plan,
+                        updatedAt: new Date().toISOString(),
+                        days: plan.days.map((day) =>
+                          day.id !== dayId
+                            ? day
+                            : {
+                                ...day,
+                                exercises: day.exercises.map((pe) =>
+                                  pe.exerciseId !== oldExerciseId
+                                    ? pe
+                                    : {
+                                        ...pe,
+                                        exerciseId: exercise.id,
+                                        name: exercise.name,
+                                      },
+                                ),
+                              },
+                        ),
+                      },
+                ),
+              })).then(() => {
+                onChanged();
+              });
+            },
+          },
+        ],
+      );
+      return;
+    }
+    applySwap(index, exercise);
   };
 
   // Idle session detection (stale for 30+ min)

@@ -36,6 +36,8 @@ export type DayView = {
   /** Null when nothing was logged that day. */
   totals: DayTotals | null;
   budget: number;
+  /** Historical protein target effective on this date, when available. */
+  proteinTarget?: number;
   /** Explicit completion status: unlogged | partial | complete. */
   status: DiaryDayStatus;
 };
@@ -122,6 +124,9 @@ export function recentDays(
         { kcal: effective.kcal, cardioReturn: effective.cardioReturn },
         record?.cardioKcal ?? 0,
       ),
+      ...(effective.protein && effective.protein > 0
+        ? { proteinTarget: effective.protein }
+        : {}),
       status,
     });
   }

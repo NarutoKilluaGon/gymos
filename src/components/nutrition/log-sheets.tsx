@@ -65,7 +65,7 @@ function FailedRow({
 }: {
   segment: string;
   error?: string;
-  onRetry: () => void;
+  onRetry?: () => void;
   onManual: () => void;
   onRemove: () => void;
 }) {
@@ -88,14 +88,16 @@ function FailedRow({
         </Pressable>
       </View>
       <View style={s.failedActionsRow}>
-        <Pressable
-          accessibilityLabel={`Retry estimating ${segment}`}
-          onPress={onRetry}
-          style={s.retryBtn}
-        >
-          <RotateCcw size={14} color={N.acc} />
-          <Text style={s.retryBtnText}>Retry</Text>
-        </Pressable>
+        {onRetry ? (
+          <Pressable
+            accessibilityLabel={`Retry estimating ${segment}`}
+            onPress={onRetry}
+            style={s.retryBtn}
+          >
+            <RotateCcw size={14} color={N.acc} />
+            <Text style={s.retryBtnText}>Retry</Text>
+          </Pressable>
+        ) : null}
         <Pressable
           accessibilityLabel={`Enter macros manually for ${segment}`}
           onPress={onManual}
@@ -177,12 +179,17 @@ export function ReviewSheet({ logger }: { logger: FoodLogger }) {
             );
           }
           if (seg.status === "failed") {
+            const isLocalClarification =
+              typeof seg.error === "string" &&
+              /invalid quantity|specify how much|serving size|weight for 1|volume for 1|cannot convert/i.test(
+                seg.error,
+              );
             return (
               <FailedRow
                 key={seg.id}
                 segment={seg.segment}
                 error={seg.error}
-                onRetry={() => void logger.retrySegment(seg.id)}
+                onRetry={isLocalClarification ? undefined : () => void logger.retrySegment(seg.id)}
                 onManual={() => {
                   logger.removeStagedSegment(seg.id);
                   logger.openManual(seg.segment, review?.slot);
