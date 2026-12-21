@@ -353,15 +353,14 @@ export async function resolveStage1(
         ? `${baseName} ${parsed.state}`
         : baseName;
 
-    // R03: Honor invalid (-2 eggs, 0 rotis) and ambiguous (few almonds) flags.
-    // Never fall through to default amount = 1!
+    // V02 / R03: Honor invalid (-2 eggs, 0 rotis) and ambiguous (few almonds) flags.
+    // Never fall through to default amount = 1 AND NEVER send to AI (`unknownSegments`).
     if (parsed.invalidQuantity) {
       resolutions.push({
         segment,
         status: "needs-input",
         reason: `Invalid quantity in "${segment}". Enter a positive amount.`,
       });
-      unknownSegments.push({ segment, index: i });
       continue;
     }
 
@@ -371,7 +370,6 @@ export async function resolveStage1(
         status: "needs-input",
         reason: `Specify how much "${baseName}" you had.`,
       });
-      unknownSegments.push({ segment, index: i });
       continue;
     }
 
@@ -407,7 +405,8 @@ export async function resolveStage1(
           eatenUnit: parsed.unit,
         });
         if (!scale.ok) {
-          unknownSegments.push({ segment, index: i });
+          // V02: Missing personal serving conversion MUST ask the user —
+          // never let AI bypass the conversion guard.
           resolutions.push({
             segment,
             status: "needs-input",

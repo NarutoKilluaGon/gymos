@@ -22,6 +22,7 @@ import { N, NRadius } from "@/constants/nourish-theme";
 import { Q, alpha } from "@/constants/quiet";
 import { CARDIO_ACTIVITIES } from "@/data/cardio";
 import { estimateCardio } from "@/services/nourish/cardio";
+import { estimateCardioSegments } from "@/services/nourish/intent-classifier";
 import { MICRO_SPECS, type DayTotals } from "@/services/nourish/nutrition";
 import type { Suggestion } from "@/services/nourish/suggestions";
 import type { WeeklyRead } from "@/services/nourish/weekly-read";
@@ -94,15 +95,17 @@ function CardioForm({
     return () => clearTimeout(timer);
   }, [text]);
 
-  const estimate = useMemo(
-    () => estimateCardio(debouncedText, weightKg),
+  const liveSegments = useMemo(
+    () => estimateCardioSegments(debouncedText, weightKg),
     [debouncedText, weightKg],
   );
+  const estimate = liveSegments[0] ?? null;
+  const totalEstimatedKcal = liveSegments.reduce((sum, seg) => sum + seg.kcal, 0);
 
   const override = Number(kcalText);
   const hasOverride =
     kcalText.trim() !== "" && Number.isFinite(override) && override > 0;
-  const kcal = hasOverride ? Math.round(override) : (estimate?.kcal ?? 0);
+  const kcal = hasOverride ? Math.round(override) : totalEstimatedKcal;
 
   const handleChipPress = (label: string) => {
     tap();
@@ -132,13 +135,13 @@ function CardioForm({
   // 400 ms debounce window never save stale duration/activity/kcal.
   const canSaveLive = useMemo(() => {
     if (hasOverride) return true;
-    const live = estimateCardio(text, weightKg);
-    return Boolean(
-      live &&
-        (live.minutes > 0 ||
-          (live.distanceKm !== undefined && live.distanceKm > 0) ||
-          (live.steps !== undefined && live.steps > 0) ||
-          live.kcal > 0),
+    const segments = estimateCardioSegments(text, weightKg);
+    return segments.some(
+      (live) =>
+        live.minutes > 0 ||
+        (live.distanceKm !== undefined && live.distanceKm > 0) ||
+        (live.steps !== undefined && live.steps > 0) ||
+        live.kcal > 0,
     );
   }, [hasOverride, text, weightKg]);
 
@@ -164,7 +167,19 @@ function CardioForm({
         ))}
       </View>
 
-      {estimate && !estimate.needsActivity ? (
+      {liveSegments.length > 1 ? (
+        <View style={s.estimate}>
+          {liveSegments.map((seg, idx) => (
+            <Text key={`${seg.activity}-${idx}`} style={s.estName}>
+              {seg.name} · {seg.detail} (~{seg.kcal} kcal)
+            </Text>
+          ))}
+          <Text style={s.estKcal}>~{totalEstimatedKcal} kcal total</Text>
+          <Text style={s.hint}>
+            Based on {Math.round(weightKg)} kg body weight. Both activities will be saved.
+          </Text>
+        </View>
+      ) : estimate && !estimate.needsActivity ? (
         <View style={s.estimate}>
           <Text style={s.estName}>
             {estimate.name} · {estimate.detail}
@@ -205,27 +220,57 @@ function CardioForm({
           busy={busy}
           disabled={!canSaveLive}
           onPress={() => {
+            if (busy) return;
             setBusy(true);
-            // R06: Always parse the CURRENT text synchronously on submit so a
-            // rapid edit inside the 400 ms debounce window never saves stale data.
-            const latestEstimate = estimateCardio(text, weightKg);
-            const finalKcal = hasOverride
-              ? Math.round(override)
-              : (latestEstimate?.kcal ?? 0);
-            const savedName = latestEstimate
-              ? `${latestEstimate.name} · ${latestEstimate.detail}`
-              : (text.trim() || "Cardio");
+            // V04 / R06: Always parse the CURRENT text synchronously into ALL
+            // activity segments so rapid edits never save stale data and
+            // multi-activity input ("30 min cycling + 20 min walk") saves every segment.
+            const latestSegments = estimateCardioSegments(text, weightKg);
+            const fallbackSingle =
+              latestSegments.length === 0 ? estimateCardio(text, weightKg) : null;
+            const toSave =
+              latestSegments.length > 0
+                ? latestSegments
+                : fallbackSingle
+                  ? [fallbackSingle]
+                  : [];
 
-            void onSave({
-              activity: latestEstimate?.activity ?? "other",
-              name: savedName,
-              detail: latestEstimate?.detail ?? "",
-              minutes: latestEstimate?.minutes ?? 0,
-              durationMin: latestEstimate?.minutes ?? 0,
-              distanceKm: latestEstimate?.distanceKm,
-              steps: latestEstimate?.steps,
-              kcal: finalKcal,
-            }).finally(() => setBusy(false));
+            const saveAll = async () => {
+              if (toSave.length === 0) {
+                await onSave({
+                  activity: "other",
+                  name: text.trim() || "Cardio",
+                  detail: "",
+                  minutes: 0,
+                  durationMin: 0,
+                  kcal: hasOverride ? Math.round(override) : 0,
+                });
+                return;
+              }
+              const totalBaseKcal = toSave.reduce((sum, seg) => sum + seg.kcal, 0);
+              for (let i = 0; i < toSave.length; i++) {
+                const seg = toSave[i]!;
+                const segKcal = hasOverride
+                  ? toSave.length === 1
+                    ? Math.round(override)
+                    : totalBaseKcal > 0
+                      ? Math.round((seg.kcal / totalBaseKcal) * override)
+                      : Math.round(override / toSave.length)
+                  : seg.kcal;
+                await onSave({
+                  activity: seg.activity,
+                  name: `${seg.name} · ${seg.detail}`,
+                  detail: seg.detail,
+                  minutes: seg.minutes,
+                  durationMin: seg.minutes,
+                  distanceKm: seg.distanceKm,
+                  steps: seg.steps,
+                  kcal: segKcal,
+                });
+              }
+            };
+
+            void saveAll().finally(() => setBusy(false));
           }}
         />
         <Button label="Cancel" kind="ghost" onPress={onCancel} />

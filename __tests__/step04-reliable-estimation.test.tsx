@@ -113,8 +113,8 @@ describe("Step 04: Nourish reliable estimation & cancellation", () => {
     const fakeProvider = { estimate: jest.fn() } as unknown as aiProvider.DescriptionAiProvider;
     jest.spyOn(aiProvider, "getDescriptionAiProvider").mockReturnValue(fakeProvider);
 
-    const lateA = deferred<DraftItem | null>();
-    const fastB = deferred<DraftItem | null>();
+    const lateA = deferred<DraftItem[]>();
+    const fastB = deferred<DraftItem[]>();
 
     jest
       .spyOn(resolveLog, "resolveStage1")
@@ -128,7 +128,7 @@ describe("Step 04: Nourish reliable estimation & cancellation", () => {
       });
 
     jest
-      .spyOn(resolveLog, "resolveSingleSegment")
+      .spyOn(resolveLog, "resolveSegmentItems")
       .mockImplementationOnce(() => lateA.promise)
       .mockImplementationOnce(() => fastB.promise);
 
@@ -144,11 +144,11 @@ describe("Step 04: Nourish reliable estimation & cancellation", () => {
       await hook.current.submit("meal B");
     });
     await act(async () => {
-      fastB.resolve(sampleItem("Meal B Food", 400));
+      fastB.resolve([sampleItem("Meal B Food", 400)]);
       await Promise.resolve();
     });
     await act(async () => {
-      lateA.resolve(sampleItem("STALE MEAL A", 999));
+      lateA.resolve([sampleItem("STALE MEAL A", 999)]);
       await Promise.resolve();
     });
 
@@ -166,9 +166,9 @@ describe("Step 04: Nourish reliable estimation & cancellation", () => {
       unknownSegments: [{ segment: "dal fry", index: 0 }],
     });
     jest
-      .spyOn(resolveLog, "resolveSingleSegment")
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(sampleItem("Dal Fry", 220));
+      .spyOn(resolveLog, "resolveSegmentItems")
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([sampleItem("Dal Fry", 220)]);
 
     const hook = mountLogger(jest.fn().mockResolvedValue(true));
 

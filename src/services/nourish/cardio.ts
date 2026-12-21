@@ -349,7 +349,12 @@ export function estimateCardio(
       detail += ` (${Math.round(distanceKm * 10) / 10} km)`;
     }
   } else if (minutes > 0) {
-    detail = `${Math.round(minutes)} min`;
+    // Show seconds when duration is under 2 minutes with fractional minutes (e.g. "90 sec", not "2 min").
+    if (minutes < 2 && !Number.isInteger(minutes)) {
+      detail = `${Math.round(minutes * 60)} sec`;
+    } else {
+      detail = `${Math.round(minutes)} min`;
+    }
     if (inclinePercent !== 0) {
       detail += `, ${inclinePercent}% incline`;
     }

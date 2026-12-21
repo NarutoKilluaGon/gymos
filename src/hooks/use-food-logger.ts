@@ -4,10 +4,11 @@ import {
   getDescriptionAiProvider,
   isProxyCold,
 } from "@/services/meal-description-ai-provider";
+import { parseLeadingQuantity } from "@/services/meal-description-parsing";
 import { classifyMixedInput } from "@/services/nourish/intent-classifier";
 import {
   resolveStage1,
-  resolveSingleSegment,
+  resolveSegmentItems,
 } from "@/services/nourish/resolve-log";
 import { pickSlot, slotFromText } from "@/services/nourish/slots";
 import type { SavedFood } from "@/storage/repositories/saved-foods";
@@ -198,6 +199,7 @@ export function useFoodLogger(input: {
       // Bail if a newer request started while Stage 1 was running.
       if (requestIdRef.current !== requestId) return false;
 
+      const unknownIndices = new Set(unknownSegments.map((u) => u.index));
       const staged: StagedSegment[] = resolutions.map((res, i) => {
         // Both matched local/saved foods AND cached AI estimates are resolved rows.
         if ((res.status === "matched" || res.status === "estimated") && res.item) {
@@ -206,6 +208,16 @@ export function useFoodLogger(input: {
             segment: res.segment,
             status: res.status === "estimated" ? ("estimated" as const) : ("matched" as const),
             item: res.item,
+          };
+        }
+        // V02: Invalid/ambiguous quantities or missing serving conversions are NOT
+        // sent to AI — keep them in Review with their exact clarification reason.
+        if (res.status === "needs-input" && !unknownIndices.has(i)) {
+          return {
+            id: `seg-${requestId}-${i}`,
+            segment: res.segment,
+            status: "failed" as const,
+            error: res.reason ?? "Needs your input.",
           };
         }
         if (!provider) {
@@ -225,7 +237,14 @@ export function useFoodLogger(input: {
 
       if (!provider || unknownSegments.length === 0) {
         const matchedItems = staged.map((s) => s.item).filter(Boolean) as DraftItem[];
-        if (matchedItems.length === 0) {
+        const hasClarification = staged.some((s) => s.status === "failed");
+        if (matchedItems.length === 0 && !hasClarification) {
+          showToast("Offline and not a food I know. Add it manually.");
+          setManual({ name: trimmed, ...context });
+          return true;
+        }
+        if (matchedItems.length === 0 && !provider) {
+          // Preserve explicit offline/manual flow when no matched items and no provider.
           showToast("Offline and not a food I know. Add it manually.");
           setManual({ name: trimmed, ...context });
           return true;
@@ -278,7 +297,9 @@ export function useFoodLogger(input: {
           const chunk = queue.slice(i, i + CONCURRENCY);
           await Promise.all(
             chunk.map(async ({ segment, ids }) => {
-              const item = await resolveSingleSegment(segment, provider);
+              // V03: Preserve ALL valid food items returned by the AI provider
+              // instead of silently dropping item #2+.
+              const items = await resolveSegmentItems(segment, provider);
               // Drop late results if this review was cancelled or replaced.
               if (requestIdRef.current !== requestId) return;
               completedCount += ids.length;
@@ -287,23 +308,38 @@ export function useFoodLogger(input: {
               setReview((prev) => {
                 if (!prev || !prev.stagedSegments) return prev;
                 if (requestIdRef.current !== requestId) return prev;
-                const nextStaged = prev.stagedSegments.map((row) => {
-                  if (!idSet.has(row.id)) return row;
-                  if (item) {
-                    return {
+                const nextStaged: StagedSegment[] = [];
+                for (const row of prev.stagedSegments) {
+                  if (!idSet.has(row.id)) {
+                    nextStaged.push(row);
+                    continue;
+                  }
+                  if (items.length === 0) {
+                    nextStaged.push({
+                      ...row,
+                      status: "failed" as const,
+                      error: "Couldn't estimate.",
+                      item: undefined,
+                    });
+                  } else if (items.length === 1) {
+                    nextStaged.push({
                       ...row,
                       status: "estimated" as const,
-                      item: { ...item },
+                      item: { ...items[0]! },
                       error: undefined,
-                    };
+                    });
+                  } else {
+                    items.forEach((it, idx) => {
+                      nextStaged.push({
+                        id: `${row.id}-${idx}`,
+                        segment: it.name || row.segment,
+                        status: "estimated" as const,
+                        item: { ...it },
+                        error: undefined,
+                      });
+                    });
                   }
-                  return {
-                    ...row,
-                    status: "failed" as const,
-                    error: "Couldn't estimate.",
-                    item: undefined,
-                  };
-                });
+                }
                 const stillEstimating = nextStaged.some((s) => s.status === "estimating");
                 const currentItems = nextStaged.map((s) => s.item).filter(Boolean) as DraftItem[];
                 return {
@@ -338,6 +374,12 @@ export function useFoodLogger(input: {
       const targetSeg = currentReview?.stagedSegments?.find((s) => s.id === segmentId);
       if (!targetSeg) return;
 
+      // V02: Never retry invalid or ambiguous quantities through AI.
+      const parsedRetry = parseLeadingQuantity(targetSeg.segment);
+      if (parsedRetry.invalidQuantity || parsedRetry.ambiguousQuantity) {
+        return;
+      }
+
       const requestId = requestIdRef.current;
 
       setReview((prev) => {
@@ -354,20 +396,44 @@ export function useFoodLogger(input: {
         };
       });
 
-      const item = await resolveSingleSegment(targetSeg.segment, provider, true);
+      // V03: Preserve ALL returned foods on retry as well.
+      const items = await resolveSegmentItems(targetSeg.segment, provider, true);
       if (requestIdRef.current !== requestId) return;
 
       setReview((prev) => {
         if (!prev || !prev.stagedSegments) return prev;
-        const next = prev.stagedSegments.map((s) => {
-          if (s.id === segmentId) {
-            if (item) {
-              return { ...s, status: "estimated" as const, item: { ...item }, error: undefined };
-            }
-            return { ...s, status: "failed" as const, error: "Couldn't estimate.", item: undefined };
+        const next: StagedSegment[] = [];
+        for (const s of prev.stagedSegments) {
+          if (s.id !== segmentId) {
+            next.push(s);
+            continue;
           }
-          return s;
-        });
+          if (items.length === 0) {
+            next.push({
+              ...s,
+              status: "failed" as const,
+              error: "Couldn't estimate.",
+              item: undefined,
+            });
+          } else if (items.length === 1) {
+            next.push({
+              ...s,
+              status: "estimated" as const,
+              item: { ...items[0]! },
+              error: undefined,
+            });
+          } else {
+            items.forEach((it, idx) => {
+              next.push({
+                id: `${s.id}-${idx}`,
+                segment: it.name || s.segment,
+                status: "estimated" as const,
+                item: { ...it },
+                error: undefined,
+              });
+            });
+          }
+        }
         const stillEstimating = next.some((s) => s.status === "estimating");
         const nextItems = next.map((s) => s.item).filter(Boolean) as DraftItem[];
         return {

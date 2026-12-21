@@ -81,7 +81,7 @@ import {
 } from "@/services/forge/timing";
 import type { CatalogExercise } from "@/types/forge";
 import type { SessionPr, WorkoutSession } from "@/types/gymos";
-import { showUndoToast } from "@/utils/toast";
+import { showToast, showUndoToast } from "@/utils/toast";
 
 export {
   createDraftRegistry,
@@ -324,8 +324,8 @@ export function ForgeSession({
 
     update(() => swapped);
 
-    // R09: Scoped Undo — restore ONLY the swapped exercise block(s) by ID so
-    // any unrelated sets completed after the swap are preserved!
+    // V01 / R09: Scoped Undo — guard BOTH split-block AND in-place swaps
+    // against discarding newly completed sets on the replacement exercise.
     showUndoToast({
       message: `Swapped to ${exercise.name}`,
       onUndo: () =>
@@ -335,10 +335,20 @@ export function ForgeSession({
           if (createdReplacementId) {
             const repIdx = exercises.findIndex((e) => e.id === createdReplacementId);
             if (repIdx >= 0) {
-              // Keep any sets completed on the replacement block? Revert only uncompleted swap.
               const hasNewWork = exercises[repIdx]!.sets.some((s) => s.completed);
-              if (hasNewWork) return current;
+              if (hasNewWork) {
+                showToast("Can't undo swap — you already logged sets on the new exercise.");
+                return current;
+              }
               exercises.splice(repIdx, 1);
+            }
+          } else if (keptIdx >= 0) {
+            // In-place swap shares the original block ID: refuse Undo if any
+            // set on the replacement block was completed after swapping.
+            const hasNewWork = exercises[keptIdx]!.sets.some((s) => s.completed);
+            if (hasNewWork || exercises[keptIdx]!.exerciseId !== exercise.id) {
+              showToast("Can't undo swap — you already logged sets on the new exercise.");
+              return current;
             }
           }
           if (keptIdx >= 0) {
