@@ -230,15 +230,13 @@ describe("TodayView Phase B UI Integration", () => {
     const saveMealBtns = findByLabel(/Save .* as meal/i);
     expect(saveMealBtns.length).toBeGreaterThan(0);
 
-    // Satiety text links (Very light / Light / Good / Heavy / Stuffed)
-    expect(findByLabel("Very light").length).toBe(1);
-    expect(findByLabel("Light").length).toBe(1);
-    expect(findByLabel("Good").length).toBe(1);
-    expect(findByLabel("Heavy").length).toBe(1);
-    expect(findByLabel("Stuffed").length).toBe(1);
+    // Satiety text links (R20: 3 exact choices matching storage 1 | 2 | 3)
+    expect(findByLabel("Still hungry").length).toBe(1);
+    expect(findByLabel("Just right").length).toBe(1);
+    expect(findByLabel("Too full").length).toBe(1);
 
     // Tapping feel link triggers setFeel
-    press("Good");
+    press("Just right");
     expect(setFeelMock).toHaveBeenCalled();
   });
 
@@ -247,9 +245,9 @@ describe("TodayView Phase B UI Integration", () => {
       feel: { m1: 2 },
     });
 
-    expect(findByLabel("Very light").length).toBe(1);
-    expect(findByLabel("Good").length).toBe(1);
-    expect(findByLabel("Stuffed").length).toBe(1);
+    expect(findByLabel("Still hungry").length).toBe(1);
+    expect(findByLabel("Just right").length).toBe(1);
+    expect(findByLabel("Too full").length).toBe(1);
   });
 
   it("exposes save-to-library per food row (long press / accessibility action), indicating saved state", () => {
