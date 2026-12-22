@@ -8,6 +8,7 @@ import {
   View,
 } from "react-native";
 
+import { useReducedMotion } from "@/utils/motion";
 import { hapticLight, hapticMedium } from "@/utils/haptics";
 
 import { Font } from "@/constants/design";
@@ -54,6 +55,7 @@ export function SetRow({
   onRepsCommit,
   onToggleDone,
 }: SetRowProps) {
+  const reducedMotion = useReducedMotion();
   const checkScale = useRef(new Animated.Value(1)).current;
   const effectiveFailure = Boolean(set.toFailure) || Boolean(isFailure);
   const weightPlaceholder = refSet?.weight
@@ -84,18 +86,13 @@ export function SetRow({
       {/* 1. SET / WARMUP BADGE (tap = warmup, double tap / long tap = failure) */}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={
-          set.warmup
-            ? "Warm-up set. Tap to make a work set"
-            : effectiveFailure
-              ? "Taken to failure"
-              : "Tap to mark as warm-up"
-        }
+        accessibilityLabel={onMenu ? `Set ${setIndex + 1} options` : "Tap to mark as warm-up"}
+        accessibilityHint={set.warmup ? "Warm-up set" : effectiveFailure ? "Taken to failure" : "Work set"}
         onPress={() => {
           void hapticLight();
-          onToggleWarmup();
+          (onMenu ?? onToggleWarmup)();
         }}
-        onLongPress={onRemove}
+        onLongPress={onMenu ?? onRemove}
         style={[
           styles.badge,
           set.warmup && styles.badgeWarm,
@@ -163,7 +160,7 @@ export function SetRow({
         accessibilityLabel={`Set ${setIndex + 1} done`}
         onPress={() => {
           void hapticLight();
-          Animated.sequence([
+          if (!reducedMotion) Animated.sequence([
             Animated.timing(checkScale, {
               toValue: 1.18,
               duration: 100,
@@ -208,16 +205,16 @@ export function SetRow({
 
 const styles = StyleSheet.create({
   row: {
-    height: 52,
+    minHeight: 52,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 8,
+    gap: 4,
     marginTop: 6,
   },
   badge: {
-    width: 32,
-    height: 32,
+    width: 44,
+    minHeight: 44,
     borderRadius: 16,
     backgroundColor: F.card2,
     alignItems: "center",
@@ -252,6 +249,7 @@ const styles = StyleSheet.create({
   },
   prevWrap: {
     width: 58,
+    minHeight: 48,
     alignItems: "center",
     justifyContent: "center",
   },

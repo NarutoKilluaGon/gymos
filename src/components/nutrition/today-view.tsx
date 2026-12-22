@@ -1,6 +1,5 @@
 import * as Haptics from "expo-haptics";
 import {
-  ArrowUp,
   Pencil,
 } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -41,10 +40,11 @@ import {
   fmtInt,
   tap,
 } from "@/components/nutrition/nourish-ui";
-import { accentOutline, Q } from "@/constants/quiet";
+import { Q } from "@/constants/quiet";
 import { N, NSerif } from "@/constants/nourish-theme";
+import { CopyDaySheet } from "@/components/nutrition/copy-day-sheet";
+import { UsualFoodsSheet } from "@/components/nutrition/usual-foods-sheet";
 import { RecentFoods } from "@/components/nutrition/recent-foods";
-import { previewRepeatDayMeals } from "@/services/nourish/diary";
 import { recentFoods, recentFoodToDraft } from "@/services/nourish/recent-foods";
 import { resolveDiaryDayStatus } from "@/storage/repositories/nourish-day-status";
 import { useFoodLogger } from "@/hooks/use-food-logger";
@@ -107,6 +107,8 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
   const [microsOpen, setMicrosOpen] = useState(false);
   const [ideasOpen, setIdeasOpen] = useState(false);
   const [savedOpen, setSavedOpen] = useState(false);
+  const [usualOpen, setUsualOpen] = useState(false);
+  const [copyDay, setCopyDay] = useState<{ source: Meal[]; sourceDay: string; destination: string } | null>(null);
   const [editing, setEditing] = useState<Meal | null>(null);
   const [editBusy, setEditBusy] = useState(false);
   const [occasionTitles, setOccasionTitles] = useState<OccasionTitlesMap>({});
@@ -353,37 +355,24 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
     setPicked(next < todayKey ? next : null);
   }
 
-  /** Preview copying yesterday's meals into the viewed day (never auto-completes). */
   function repeatPrevious() {
-    const target = resolveDay();
-    const source = records?.get(addDaysToKey(target, -1))?.meals ?? [];
-    if (source.length === 0) return;
+    const destination = resolveDay();
+    const sourceDay = addDaysToKey(destination, -1);
+    const source = records?.get(sourceDay)?.meals ?? [];
+    if (source.length) setCopyDay({ source, sourceDay, destination });
+  }
 
-    const existing = records?.get(target)?.meals ?? [];
-    const preview = previewRepeatDayMeals(source, existing, target);
-    const dupCount = preview.filter((p) => p.isPossibleDuplicate).length;
-    const summaryLines = preview
-      .slice(0, 6)
-      .map((p) => `• ${p.meal.name} (${p.qty})${p.isPossibleDuplicate ? " — duplicate?" : ""}`);
-    const extra = preview.length > 6 ? `\n…and ${preview.length - 6} more` : "";
-    const dupNote =
-      dupCount > 0
-        ? `\n\n${dupCount} item${dupCount === 1 ? " already exists" : "s already exist"} on ${target}.`
-        : "";
-
-    Alert.alert(
-      `Copy ${preview.length} meal${preview.length === 1 ? "" : "s"} to ${target}?`,
-      `${summaryLines.join("\n")}${extra}${dupNote}\n\nDestination day stays partial until you confirm it complete.`,
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Copy meals",
-          onPress: () => {
-            void actions.copySelected(source, target);
-          },
-        },
-      ],
-    );
+  async function copyMeals(meals: Meal[], destination: string) {
+    let created: Meal[] = [];
+    const ok = await actions.copySelected(meals, destination, (result) => { created = result; });
+    if (ok) showUndoToast({
+      message: `${meals.length} items copied to ${destination}`,
+      onUndo: async () => {
+        const results = await Promise.all(created.map((m) => actions.removeEntry(m.id)));
+        if (results.some((result) => !result)) showToast("Some items could not be removed. Check the diary.");
+      },
+    });
+    return ok;
   }
 
   async function send() {
@@ -586,6 +575,12 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
           dayStatus={resolveDiaryDayStatus(data?.dayStatus?.[dayKey], day.meals.length)}
         />
 
+        {input.trim() === "" && !keyboardOpen && (
+          <RecentFoods foods={recent} disabled={logger.busy} onSelect={(food) => {
+            tap();
+            logger.openReview([recentFoodToDraft(food)], { notice: "From your previous log. Check the portion before saving." });
+          }} />
+        )}
         {day.meals.length > 0 ? (
           <View style={s.dayStatusRow}>
             <Pressable
@@ -758,51 +753,14 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
             }}
           />
         </View>
-      </ScrollView>
-
-      <Animated.View
-        onLayout={(e) => {
-          const h = e.nativeEvent.layout.height;
-          if (h > 0 && Math.abs(h - dockHeight) > 1) {
-            setDockHeight(h);
-          }
-        }}
-        style={[
-          s.dockWrapper,
-          {
-            bottom: dockBottomAnim,
-          },
-        ]}
-      >
-        {input.trim() === "" && !keyboardOpen && (
-          <RecentFoods foods={recent} disabled={logger.busy} onSelect={(food) => {
-            tap();
-            logger.openReview([recentFoodToDraft(food)], { notice: "From your previous log. Check the portion before saving." });
-          }} />
-        )}
-        {/* Quick action links row */}
         <View style={s.dockLinks}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Saved"
-            onPress={() => setSavedOpen(true)}
-            hitSlop={8}
-          >
-            <Text style={s.dockLinkText}>Saved</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Saved foods and meals" style={s.quickAction} onPress={() => setSavedOpen(true)}>
+            <Text style={s.dockLinkText}>Saved foods & meals</Text>
           </Pressable>
-
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Add manually"
-            onPress={() => logger.openManual()}
-            hitSlop={8}
-          >
-            <Text style={s.dockLinkText}>Add food</Text>
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Eating out"
+            accessibilityLabel="Restaurant estimate"
+            accessibilityState={{ selected: logger.eatingOut }}
             onPress={() => logger.setEatingOut(!logger.eatingOut)}
             hitSlop={8}
           >
@@ -812,19 +770,19 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
                 logger.eatingOut && s.dockLinkTextActive,
               ]}
             >
-              Eating out
+              {`Restaurant estimate: ${logger.eatingOut ? "On" : "Off"}`}
             </Text>
           </Pressable>
 
           {prevMeals.length > 0 && (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Repeat ${dayTitle(prevKey, todayKey).toLowerCase()}`}
+              accessibilityLabel={`Copy from ${dayTitle(prevKey, todayKey).toLowerCase()}`}
               onPress={repeatPrevious}
               hitSlop={8}
             >
               <Text style={s.dockLinkSecondary}>
-                {`Repeat ${dayTitle(prevKey, todayKey).toLowerCase()}`}
+                {`Copy from ${dayTitle(prevKey, todayKey).toLowerCase()}`}
               </Text>
             </Pressable>
           )}
@@ -842,12 +800,50 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
             </Pressable>
           )}
         </View>
+      </ScrollView>
 
+      <Animated.View
+        onLayout={(e) => {
+          const h = e.nativeEvent.layout.height;
+          if (h > 0 && Math.abs(h - dockHeight) > 1) {
+            setDockHeight(h);
+          }
+        }}
+        style={[
+          s.dockWrapper,
+          {
+            bottom: dockBottomAnim,
+          },
+        ]}
+      >
+        {/* Secondary routes stay reachable without covering the diary. */}
+        {!keyboardOpen ? <View style={s.dockLinks}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Usual foods"
+            onPress={() => setUsualOpen(true)}
+            style={s.quickAction}
+          >
+            <Text style={s.dockLinkText}>Usual foods</Text>
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Enter manually"
+            onPress={() => logger.openManual()}
+            style={s.quickAction}
+          >
+            <Text style={s.dockLinkText}>Enter manually</Text>
+          </Pressable>
+
+        </View> : null}
+
+        {logger.eatingOut ? <Text style={s.dockLinkSecondary}>Restaurant estimate is on</Text> : null}
         <View style={s.dock}>
           <TextInput
             value={input}
             onChangeText={setInput}
-            placeholder="Log anything: 2 rotis, dal, paneer bhurji"
+            placeholder="Type food or cardio..."
             placeholderTextColor={Q.color.mute}
             selectionColor={Q.accent.sage}
             style={s.dockInput}
@@ -856,7 +852,7 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
             accessibilityLabel="Log food or cardio"
           />
           <Pressable
-            accessibilityLabel="Log"
+            accessibilityLabel="Review food or cardio"
             accessibilityRole="button"
             accessibilityState={{ disabled: logger.busy || input.trim() === "" }}
             disabled={logger.busy || input.trim() === ""}
@@ -866,11 +862,15 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
             }}
             style={[s.send, (logger.busy || input.trim() === "") && s.sendOff]}
           >
-            <ArrowUp size={18} color={Q.color.bg} strokeWidth={2} />
+            <Text style={s.sendText}>Review</Text>
           </Pressable>
         </View>
       </Animated.View>
 
+      {copyDay ? <CopyDaySheet source={copyDay.source} sourceDay={copyDay.sourceDay} destinationDay={copyDay.destination}
+        existing={data.meals} onClose={() => setCopyDay(null)} onCopy={copyMeals} /> : null}
+      {usualOpen ? <UsualFoodsSheet foods={data.saved} onClose={() => setUsualOpen(false)} onUpdate={actions.updateSavedFood}
+        onReview={(items) => { setUsualOpen(false); logger.openReview(items, { notice: "Check the portions before saving." }); }} /> : null}
       <ReviewSheet logger={logger} />
       <ManualSheet logger={logger} />
       <EditEntrySheet
@@ -1309,7 +1309,7 @@ const s = StyleSheet.create({
     borderRadius: 8,
     backgroundColor: "transparent",
     borderWidth: 1,
-    borderColor: accentOutline(Q.accent.sage),
+    borderColor: Q.color.control,
   },
   feelCollapsedChipText: {
     fontFamily: Q.font.sansSemiBold,
@@ -1357,7 +1357,7 @@ const s = StyleSheet.create({
     backgroundColor: Q.color.bg,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: accentOutline(Q.accent.sage),
+    borderColor: Q.color.control,
     paddingLeft: 16,
     paddingRight: 8,
     paddingVertical: 6,
@@ -1373,16 +1373,17 @@ const s = StyleSheet.create({
     paddingVertical: 8,
   },
   send: {
-    width: 40,
-    height: 40,
-    minWidth: 40,
-    minHeight: 40,
+    paddingHorizontal: 12,
+    minWidth: 64,
+    minHeight: 48,
     borderRadius: 10,
     backgroundColor: Q.color.ink,
     alignItems: "center",
     justifyContent: "center",
   },
   sendOff: { opacity: 0.4 },
+  sendText: { fontFamily: Q.font.sansMedium, fontSize: 14, color: Q.color.bg },
+  quickAction: { minHeight: 48, justifyContent: "center" },
   dayStatusRow: {
     paddingHorizontal: 24,
     paddingBottom: 12,

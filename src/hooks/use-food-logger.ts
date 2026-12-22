@@ -1,3 +1,4 @@
+import { createId } from "@/utils/id";
 import { useCallback, useRef, useState } from "react";
 
 import {
@@ -157,7 +158,7 @@ export function useFoodLogger(input: {
       const { dayKey: day, at } = options?.context ?? snapshot();
 
       setReview({
-        items,
+        items: items.map((item) => ({ ...item, draftId: createId() })),
         ...(options?.notice ? { notice: options.notice } : {}),
         at,
         dayKey: day,

@@ -14,6 +14,7 @@ export const Q = {
     mute: "#8F8A80",
     line: "#2B2924",
     lineStrong: "#3A3731",
+    control: "#777168", // Visible boundaries for editable controls, not decorative dividers
     surface: "#1B1A17",
     surface2: "#23211D",
     card: "#141311",

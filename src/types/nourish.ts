@@ -84,6 +84,8 @@ export type DraftSource = "recent" | "saved" | "catalog" | "ai" | "local" | "man
 /** One food in the "check before saving" list. Nutrition is for the stated
  *  `qty`; `multiplier` (the ×0.25 stepper) scales it on save. */
 export type DraftItem = {
+  /** UI identity for stable review editing; never used as a food database ID. */
+  draftId?: string;
   name: string;
   qty: string;
   calories: number;

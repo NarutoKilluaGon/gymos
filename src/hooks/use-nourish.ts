@@ -295,10 +295,10 @@ export function useNourish() {
           },
           "Couldn't repeat",
         ),
-      copySelected: (source: readonly Meal[], toKey: string) =>
+      copySelected: (source: readonly Meal[], toKey: string, onCreated?: (meals: Meal[]) => void) =>
         actOnce(
           "copySelected",
-          () => copySelectedMeals(source, toKey),
+          async () => { const created = await copySelectedMeals(source, toKey); onCreated?.(created); },
           "Couldn't copy meals",
         ),
       saveSection: (meals: readonly Meal[], slot: MealSlot) =>

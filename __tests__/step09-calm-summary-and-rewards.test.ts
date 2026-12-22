@@ -34,6 +34,8 @@ describe("Step 09: Calm summary & restrained rewards", () => {
       );
     });
 
+    const details = renderer.root.findAll((n) => n.props.accessibilityState?.expanded === false && typeof n.props.onPress === "function")[0];
+    act(() => details.props.onPress());
     const texts = textsOf(renderer);
     expect(texts.some((t) => t.includes("Logged so far"))).toBe(true);
     expect(texts.some((t) => t.includes("300 kcal above target"))).toBe(true);

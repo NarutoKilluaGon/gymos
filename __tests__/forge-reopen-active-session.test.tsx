@@ -180,7 +180,7 @@ describe("Reopen keeps at most one unfinished workout", () => {
     expect(await unfinishedIds()).toEqual(["B"]);
     // The screen still shows the finished session.
     expect(hasText(renderer, "Reopen")).toBe(true);
-    expect(hasText(renderer, "Finish")).toBe(false);
+    expect(hasText(renderer, "Finish workout")).toBe(false);
   });
 
   it("is allowed when nothing else is unfinished", async () => {
@@ -200,7 +200,7 @@ describe("Reopen keeps at most one unfinished workout", () => {
     expect(await unfinishedIds()).toEqual(["A"]);
     // Same as before the guard: reopen never reloaded the parent.
     expect(onChanged).not.toHaveBeenCalled();
-    expect(hasText(renderer, "Finish")).toBe(true);
+    expect(hasText(renderer, "Finish workout")).toBe(true);
     expect(hasText(renderer, "Reopen")).toBe(false);
   });
 

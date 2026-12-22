@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Font } from "@/constants/design";
 import { F } from "@/constants/forge-theme";
 import { tap } from "@/components/workouts/forge-ui";
+import { useReducedMotion } from "@/utils/motion";
 import { formatClock } from "@/services/forge/timing";
 
 type BottomBarProps = {
@@ -34,17 +35,19 @@ export function BottomBar({
   onSkipRest,
 }: BottomBarProps) {
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
   const showRest = restLeft > 0 && !finished;
   const slideAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
+    if (reducedMotion) { slideAnim.setValue(showRest ? 1 : 0); return; }
     Animated.spring(slideAnim, {
       toValue: showRest ? 1 : 0,
       speed: 18,
       bounciness: 4,
       useNativeDriver: true,
     }).start();
-  }, [showRest, slideAnim]);
+  }, [showRest, slideAnim, reducedMotion]);
 
   return (
     <View style={styles.container}>
@@ -67,7 +70,7 @@ export function BottomBar({
           ]}
         >
           <Text style={styles.restClock}>
-            {`Rest ${formatClock(restLeft * 1000)}`}
+            {`Rest: ${formatClock(restLeft * 1000)}`}
           </Text>
 
           <View style={styles.restActions}>
@@ -117,7 +120,7 @@ export function BottomBar({
         ) : (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Finish"
+            accessibilityLabel="Finish workout"
             onPress={() => {
               tap();
               onFinishPress();
@@ -125,7 +128,7 @@ export function BottomBar({
             style={styles.finishButton}
           >
             <Check size={20} strokeWidth={2.5} color={F.accInk} />
-            <Text style={styles.finishButtonText}>Finish</Text>
+            <Text style={styles.finishButtonText}>Finish workout</Text>
             <Text style={styles.finishCountText}>
               {` (${counts.done}/${counts.total})`}
             </Text>

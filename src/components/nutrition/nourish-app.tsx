@@ -110,15 +110,9 @@ export function NourishApp({ requestedView }: { requestedView?: NourishViewId })
     }
   }
 
-  const fullDate = new Intl.DateTimeFormat("en-US", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  }).format(new Date());
-
   const nourishContext =
     view === "today"
-      ? fullDate
+      ? "Food & activity log"
       : view === "insights"
         ? "Insights"
         : view === "kitchen"

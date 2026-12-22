@@ -24,6 +24,7 @@ export function Field({
       <TextInput
         placeholderTextColor={Q.color.mute}
         selectionColor={theme.acc}
+        accessibilityLabel={input.accessibilityLabel ?? label}
         {...input}
         onFocus={(e) => {
           setFocused(true);
@@ -36,7 +37,7 @@ export function Field({
         style={[
           styles.input,
           {
-            borderColor: focused ? theme.acc : Q.color.lineStrong,
+            borderColor: focused ? theme.acc : Q.color.control,
             color: Q.color.ink,
           },
           style,

@@ -167,7 +167,7 @@ describe("Forge Session v2 Additions (Part 8)", () => {
       expect(tree).not.toContain("Bodyweight. The weight box is extra load (minus if assisted).");
 
       // 4. Sets show "F" badge for AMRAP target
-      const failureBadges = findAllByLabel(renderer, "Taken to failure");
+      const failureBadges = renderer.root.findAll((n) => n.props.accessibilityHint === "Taken to failure");
       expect(failureBadges.length).toBeGreaterThanOrEqual(2);
       const fTexts = renderer.root.findAll((n) => n.children?.includes("F"));
       expect(fTexts.length).toBeGreaterThanOrEqual(2);
@@ -343,14 +343,16 @@ describe("Forge Session v2 Additions (Part 8)", () => {
 
       const { renderer, flushRef } = mount(liveSession);
 
-      // Long-press badge of set 1 to remove it
-      const badge = findByLabel(renderer, "Tap to mark as warm-up");
+      // Open the visible set menu, then remove the set
+      const badge = findByLabel(renderer, "Set 1 options");
       expect(badge).toBeDefined();
 
       await act(async () => {
-        (badge.props.onLongPress as () => void)();
+        (badge.props.onPress as () => void)();
       });
 
+      const remove = renderer.root.findAll((n) => n.props.title === "Remove set")[0];
+      await act(async () => { (remove.props.onPress as () => void)(); });
       expect(showUndoToast).toHaveBeenCalledWith(
         expect.objectContaining({
           message: "Set removed",

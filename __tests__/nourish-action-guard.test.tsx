@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createElement } from "react";
-import { Alert, AppState } from "react-native";
+import { AppState } from "react-native";
 
 import { TodayView } from "@/components/nutrition/today-view";
 import { useNourish } from "@/hooks/use-nourish";
@@ -26,6 +26,7 @@ jest.mock("expo-router", () => ({
 
 // lucide-react-native ships ESM that Jest's transform ignores; decoration only.
 jest.mock("lucide-react-native", () => ({
+  X: () => null,
   Calendar: () => null,
   ChevronLeft: () => null,
   ChevronRight: () => null,
@@ -363,17 +364,10 @@ describe("TodayView Repeat pill", () => {
 
     mockAddMeals.mockImplementationOnce(() => write.promise);
 
-    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
-    press("Repeat yesterday");
-    const buttons = alertSpy.mock.calls[0]?.[2];
-    const copyBtn = buttons?.find((b) => b.text === "Copy meals");
-    expect(copyBtn).toBeDefined();
-
-    // Rapid double-tap on the preview confirm button copies yesterday once.
-    act(() => {
-      copyBtn?.onPress?.();
-      copyBtn?.onPress?.();
-    });
+    press("Copy from yesterday");
+    // Rapid taps on the sheet confirmation copy the selected items once.
+    const confirm = root.findAll((n) => n.props.label === "Copy 1 item" && typeof n.props.onPress === "function")[0];
+    act(() => { (confirm.props.onPress as () => void)(); (confirm.props.onPress as () => void)(); });
 
     expect(mockAddMeals).toHaveBeenCalledTimes(1);
 
@@ -383,6 +377,5 @@ describe("TodayView Repeat pill", () => {
     await settle();
 
     expect(mockAddMeals).toHaveBeenCalledTimes(1);
-    alertSpy.mockRestore();
   });
 });

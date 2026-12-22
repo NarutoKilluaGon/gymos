@@ -71,6 +71,7 @@ export function Button({
   disabled,
   busy,
   style,
+  accessibilityLabel,
 }: {
   label: string;
   onPress: () => void;
@@ -78,11 +79,13 @@ export function Button({
   kind?: ButtonVariant;
   disabled?: boolean;
   busy?: boolean;
+  accessibilityLabel?: string;
   style?: StyleProp<ViewStyle>;
 }) {
   return (
     <DSButton
       label={label}
+      accessibilityLabel={accessibilityLabel}
       onPress={onPress}
       variant={variant}
       kind={kind}

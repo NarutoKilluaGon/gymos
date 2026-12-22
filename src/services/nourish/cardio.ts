@@ -29,7 +29,7 @@ const KM_PER_MILE = 1.609;
 const STEPS_PER_KM = 1300;
 
 // Build comprehensive regex for detecting cardio
-const ALL_ALIASES = CARDIO_ACTIVITIES.flatMap((a) => a.aliases);
+const ALL_ALIASES = CARDIO_ACTIVITIES.filter((a) => a.id !== "custom").flatMap((a) => a.aliases);
 const EXTRA_CARDIO_TERMS = [
   "cardio",
   "workout",

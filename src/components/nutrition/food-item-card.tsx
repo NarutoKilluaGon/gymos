@@ -1,5 +1,5 @@
 import { Check, Trash2 } from "lucide-react-native";
-import { memo, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import {
   Pressable,
   StyleSheet,
@@ -12,6 +12,8 @@ import { N, NRadius } from "@/constants/nourish-theme";
 import { Q } from "@/constants/quiet";
 import { tap } from "@/components/nutrition/nourish-ui";
 import { hapticLight, hapticSuccess } from "@/utils/haptics";
+import { sourceDisplayLabel } from "@/services/nourish/nutrition";
+import { parseLeadingQuantity } from "@/services/meal-description-parsing";
 import type { DraftItem } from "@/types/nourish";
 
 export type FoodItemCardStatus = "matched" | "estimated" | "needs-input" | "loading";
@@ -26,6 +28,7 @@ export type FoodItemCardProps = {
   /** Whether fields are directly editable inline */
   editable?: boolean;
   showStepper?: boolean;
+  onEditingChange?: (editing: boolean) => void;
 };
 
 const STEP = 0.25;
@@ -40,6 +43,7 @@ export const FoodItemCard = memo(function FoodItemCard({
   onRemove,
   editable = true,
   showStepper = true,
+  onEditingChange,
 }: FoodItemCardProps) {
   // Infer status if not explicitly given
   const status: FoodItemCardStatus =
@@ -52,17 +56,35 @@ export const FoodItemCard = memo(function FoodItemCard({
 
   const [isEditing, setIsEditing] = useState(false);
   const [draftName, setDraftName] = useState(item.name);
-  const [draftQty, setDraftQty] = useState(item.qty);
-  const [draftKcal, setDraftKcal] = useState(String(Math.round(item.calories)));
-  const [draftP, setDraftP] = useState(String(Math.round(item.protein)));
-  const [draftC, setDraftC] = useState(String(Math.round(item.carbs)));
-  const [draftF, setDraftF] = useState(String(Math.round(item.fat)));
+  const editingCallback = useRef(onEditingChange);
+  editingCallback.current = onEditingChange;
+  const editingRef = useRef(false);
+  editingRef.current = isEditing;
+  useEffect(() => () => { if (editingRef.current) editingCallback.current?.(false); }, []);
+  const parsedPortion = parseLeadingQuantity(item.qty);
+  const hasSimplePortion = !!parsedPortion.unit && !!parsedPortion.amount && !item.qty.includes("×");
+  const baseAmount = hasSimplePortion ? parsedPortion.amount! : 1;
+  const portionUnit = hasSimplePortion ? parsedPortion.unit! : `multiples of ${item.qty}`;
+  const [draftAmount, setDraftAmount] = useState(String(baseAmount * item.multiplier));
+  const [editError, setEditError] = useState("");
+  const [draftKcal, setDraftKcal] = useState(String(item.calories));
+  const [draftP, setDraftP] = useState(String(item.protein));
+  const [draftC, setDraftC] = useState(String(item.carbs));
+  const [draftF, setDraftF] = useState(String(item.fat));
 
   function commitEdit() {
-    setIsEditing(false);
     if (!onChange) return;
-
-    const p = Math.max(0, Number(draftP) || 0);
+    const amount = Number(draftAmount);
+    const values = [draftP, draftC, draftF, ...(draftKcal.trim() ? [draftKcal] : [])];
+    if (!draftAmount.trim() || !Number.isFinite(amount) || amount <= 0 ||
+        values.some((v) => !v.trim() || !Number.isFinite(Number(v)) || Number(v) < 0)) {
+      setEditError("Enter a positive portion and valid, non-negative nutrition values.");
+      return;
+    }
+    setEditError("");
+    setIsEditing(false);
+    onEditingChange?.(false);
+    const p = Number(draftP);
     const c = Math.max(0, Number(draftC) || 0);
     const f = Math.max(0, Number(draftF) || 0);
     const autoKcal = Math.round(4 * p + 4 * c + 9 * f);
@@ -71,11 +93,14 @@ export const FoodItemCard = memo(function FoodItemCard({
     onChange({
       ...item,
       name: draftName.trim() || item.name,
-      qty: draftQty.trim() || item.qty,
+      multiplier: amount / baseAmount,
       calories: cal,
       protein: p,
       carbs: c,
       fat: f,
+      ...(cal !== item.calories || p !== item.protein || c !== item.carbs || f !== item.fat
+        ? { source: "manual" as const, provenance: { ...item.provenance, category: "user_entered" as const, userCorrected: true } }
+        : {}),
     });
   }
 
@@ -115,14 +140,17 @@ export const FoodItemCard = memo(function FoodItemCard({
           )}
 
           {isEditing ? (
-            <TextInput
-              style={styles.qtyInput}
-              value={draftQty}
-              onChangeText={setDraftQty}
-              placeholder="e.g. 1 bowl"
-              placeholderTextColor={N.dim}
-              returnKeyType="next"
-            />
+            <View>
+              <Text style={styles.qty}>{`Amount (${portionUnit})`}</Text>
+              <TextInput
+                accessibilityLabel={`Amount in ${portionUnit}`}
+                style={styles.qtyInput}
+                value={draftAmount}
+                onChangeText={setDraftAmount}
+                keyboardType="decimal-pad"
+              />
+              <Text style={styles.qty}>{`Nutrition below is for ${item.qty}. Amount scales all nutrients.`}</Text>
+            </View>
           ) : (
             <Text style={styles.qty}>
               {k !== 1 ? `${k}× ` : ""}
@@ -152,8 +180,12 @@ export const FoodItemCard = memo(function FoodItemCard({
             >
               {isLoading
                 ? "Estimating…"
-                : item.source === "recent" && !isNeedsInput
+                : item.provenance && !isNeedsInput
+                  ? sourceDisplayLabel(item.provenance)
+                  : item.source === "recent" && !isNeedsInput
                   ? "Previous log"
+                  : item.source === "saved" && !isNeedsInput
+                  ? "Saved food · source unknown"
                   : isMatched
                   ? "Matched"
                   : isEstimated
@@ -169,6 +201,7 @@ export const FoodItemCard = memo(function FoodItemCard({
               hitSlop={8}
               onPress={() => {
                 tap();
+                onEditingChange?.(false);
                 onRemove();
               }}
               style={styles.iconBtn}
@@ -194,6 +227,7 @@ export const FoodItemCard = memo(function FoodItemCard({
             <Text style={styles.fieldLabel}>Calories</Text>
             <TextInput
               style={styles.fieldInput}
+              accessibilityLabel="Edit calories"
               value={draftKcal}
               onChangeText={setDraftKcal}
               keyboardType="numeric"
@@ -205,6 +239,7 @@ export const FoodItemCard = memo(function FoodItemCard({
             <Text style={styles.fieldLabel}>Protein</Text>
             <TextInput
               style={styles.fieldInput}
+              accessibilityLabel="Edit protein"
               value={draftP}
               onChangeText={setDraftP}
               keyboardType="numeric"
@@ -216,6 +251,7 @@ export const FoodItemCard = memo(function FoodItemCard({
             <Text style={styles.fieldLabel}>Carbs</Text>
             <TextInput
               style={styles.fieldInput}
+              accessibilityLabel="Edit carbs"
               value={draftC}
               onChangeText={setDraftC}
               keyboardType="numeric"
@@ -227,6 +263,7 @@ export const FoodItemCard = memo(function FoodItemCard({
             <Text style={styles.fieldLabel}>Fat</Text>
             <TextInput
               style={styles.fieldInput}
+              accessibilityLabel="Edit fat"
               value={draftF}
               onChangeText={setDraftF}
               keyboardType="numeric"
@@ -237,15 +274,19 @@ export const FoodItemCard = memo(function FoodItemCard({
         </View>
       ) : (
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Edit portion or nutrition for ${item.name}`}
           disabled={!editable}
           onPress={() => {
             if (editable) {
               setDraftName(item.name);
-              setDraftQty(item.qty);
-              setDraftKcal(String(Math.round(item.calories)));
-              setDraftP(String(Math.round(item.protein)));
-              setDraftC(String(Math.round(item.carbs)));
-              setDraftF(String(Math.round(item.fat)));
+              setDraftAmount(String(baseAmount * item.multiplier));
+              setEditError("");
+              onEditingChange?.(true);
+              setDraftKcal(String(item.calories));
+              setDraftP(String(item.protein));
+              setDraftC(String(item.carbs));
+              setDraftF(String(item.fat));
               setIsEditing(true);
             }
           }}
@@ -265,13 +306,17 @@ export const FoodItemCard = memo(function FoodItemCard({
             F <Text style={styles.macroVal}>{Math.round(item.fat * k)}g</Text>
           </Text>
 
-          {editable ? <Text style={styles.editHint}>Edit</Text> : null}
+          {editable ? <Text style={styles.editHint}>Edit portion / nutrition</Text> : null}
         </Pressable>
       )}
 
       {/* Done button when editing */}
       {isEditing ? (
         <View style={styles.commitRow}>
+          {editError ? <Text accessibilityRole="alert" style={styles.qty}>{editError}</Text> : null}
+          <Pressable accessibilityRole="button" onPress={() => { setIsEditing(false); onEditingChange?.(false); }} style={styles.doneBtn}>
+            <Text style={styles.doneBtnText}>Cancel edit</Text>
+          </Pressable>
           <Pressable
             accessibilityRole="button"
             onPress={commitEdit}
@@ -284,9 +329,10 @@ export const FoodItemCard = memo(function FoodItemCard({
 
       {/* Footer: Multiplier Stepper + Approval Checkbox */}
       <View style={styles.footerRow}>
-        {showStepper && onChange ? (
+        {showStepper && onChange && !isEditing ? (
           <View style={styles.stepper}>
             <Pressable
+              accessibilityRole="button"
               accessibilityLabel="Smaller portion"
               hitSlop={8}
               onPress={() => {
@@ -299,6 +345,7 @@ export const FoodItemCard = memo(function FoodItemCard({
             </Pressable>
             <Text style={styles.stepValue}>×{k}</Text>
             <Pressable
+              accessibilityRole="button"
               accessibilityLabel="Bigger portion"
               hitSlop={8}
               onPress={() => {
@@ -378,6 +425,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   qtyInput: {
+    minHeight: 48,
     fontSize: 13,
     color: N.ink,
     backgroundColor: N.card2,
@@ -441,10 +489,16 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   iconBtn: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
     padding: 4,
   },
   macrosRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    minHeight: 48,
     alignItems: "baseline",
     gap: 10,
     marginTop: 10,
@@ -503,10 +557,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   commitRow: {
+    gap: 8,
     alignItems: "flex-end",
     marginTop: 8,
   },
   doneBtn: {
+    minHeight: 44,
+    justifyContent: "center",
     backgroundColor: N.acc,
     paddingHorizontal: 12,
     paddingVertical: 5,
@@ -535,8 +592,8 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   stepBtn: {
-    width: 24,
-    height: 24,
+    width: 44,
+    minHeight: 44,
     borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",

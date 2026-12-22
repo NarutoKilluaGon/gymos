@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { ProgressLine } from "@/components/ds/progress-line";
@@ -15,36 +15,26 @@ export const SummaryCard = memo(function SummaryCard({
   onOpenMicros: () => void;
   dayStatus?: "unlogged" | "partial" | "complete";
 }) {
-  const isOver = vm.calories.isOver;
-  const statusLabel = vm.isEmpty
-    ? "Not logged yet"
-    : dayStatus === "complete"
-      ? "Day complete"
-      : "Logged so far";
-
-  const headlineNumber = vm.isEmpty
-    ? fmtInt(vm.footer.budget)
-    : fmtInt(vm.footer.eaten);
-
-  const subtitle = vm.isEmpty
-    ? `kcal target for today.`
-    : isOver
-      ? `${statusLabel} · ${fmtInt(vm.calories.remaining)} kcal above target (${fmtInt(vm.footer.budget)})`
-      : `${statusLabel} · ${fmtInt(vm.calories.remaining)} kcal below target (${fmtInt(vm.footer.budget)})`;
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const statusLabel = dayStatus === "unlogged"
+    ? "No food logged yet"
+    : dayStatus === "complete" ? "Day complete" : "Logged so far";
+  const headlineNumber = fmtInt(vm.footer.eaten);
+  const subtitle = `Target ${fmtInt(vm.footer.budget)} kcal · ${statusLabel}`;
 
   return (
     <View style={styles.container}>
-      {/* 1. Large Calorie Number — calm ink even when above target */}
+      <Text style={styles.macroLabel}>Calories logged</Text>
       <Text
         style={styles.kcalNumber}
         numberOfLines={1}
-        accessibilityLabel={`${headlineNumber} kcal`}
+        accessibilityLabel={`${headlineNumber} kcal logged`}
       >
         {headlineNumber}
       </Text>
 
       {/* 2. Calm Context Subtitle */}
-      <Text style={styles.subtitle} numberOfLines={2}>
+      <Text style={styles.subtitle}>
         {subtitle}
       </Text>
 
@@ -73,15 +63,19 @@ export const SummaryCard = memo(function SummaryCard({
               <Text style={styles.macroUnit}> g</Text>
             </Text>
             <Text style={styles.macroLabel}>{m.name}</Text>
+            {Number.isFinite(m.target) && m.target > 0 ? (
+              <Text style={styles.macroLabel}>{`Target ${Math.round(m.target)} g`}</Text>
+            ) : null}
           </View>
         ))}
       </View>
 
       {/* 5. Footer: Eaten · Budget · Burned & Micros link */}
       <View style={styles.footerRow}>
-        <Text style={styles.footerText} numberOfLines={1}>
-          {vm.footer.line}
-        </Text>
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: detailsOpen }}
+          onPress={() => setDetailsOpen(!detailsOpen)} style={styles.microsBtn}>
+          <Text style={styles.microsText}>{detailsOpen ? "Hide target details" : "Target details"}</Text>
+        </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Open micronutrients"
@@ -92,22 +86,29 @@ export const SummaryCard = memo(function SummaryCard({
           <Text style={styles.microsText}>Micros ›</Text>
         </Pressable>
       </View>
+      {detailsOpen ? (
+        <View accessibilityLiveRegion="polite">
+          <Text style={styles.footerText}>{`${fmtInt(vm.calories.remaining)} kcal ${vm.calories.isOver ? "above" : "below"} target`}</Text>
+          <Text style={styles.footerText}>{`Logged activity: ${fmtInt(vm.footer.burned)} kcal. Activity calories may be estimated; your cardio-return setting controls how much is added to the target.`}</Text>
+          {vm.footer.uncertainty ? <Text style={styles.footerText}>Food values include estimates. Check portions for a more useful total.</Text> : null}
+        </View>
+      ) : null}
     </View>
   );
 });
 
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: 24,
-    paddingTop: 28,
+    paddingHorizontal: 16,
+    paddingTop: 16,
     paddingBottom: 12,
   },
   kcalNumber: {
     fontFamily: Q.font.displayMedium,
-    fontSize: 84,
+    fontSize: 56,
     fontWeight: "500",
-    letterSpacing: -0.04 * 84,
-    lineHeight: 84,
+    letterSpacing: -2,
+    lineHeight: 64,
     color: Q.color.ink,
     fontVariant: ["tabular-nums"] as unknown as ("tabular-nums")[],
   },
@@ -124,7 +125,7 @@ const styles = StyleSheet.create({
   },
   macroRow: {
     flexDirection: "row",
-    paddingTop: 24,
+    paddingTop: 16,
     paddingBottom: 16,
     borderBottomWidth: 1,
     borderBottomColor: Q.color.line,
@@ -135,8 +136,8 @@ const styles = StyleSheet.create({
   macroColDivider: {
     borderLeftWidth: 1,
     borderLeftColor: Q.color.line,
-    paddingLeft: 12,
-    marginLeft: 12,
+    paddingLeft: 8,
+    marginLeft: 8,
   },
   macroValue: {
     fontFamily: Q.font.displayMedium,
@@ -161,7 +162,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    minHeight: 40,
+    minHeight: 48,
     paddingTop: 8,
   },
   footerText: {
@@ -172,7 +173,7 @@ const styles = StyleSheet.create({
     paddingRight: 8,
   },
   microsBtn: {
-    minHeight: 40,
+    minHeight: 48,
     minWidth: 44,
     justifyContent: "center",
     alignItems: "flex-end",

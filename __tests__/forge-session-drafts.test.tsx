@@ -22,6 +22,11 @@ jest.mock("@/storage/repositories/workout-sessions", () => ({
 const mockSheets: { onFinish?: (mode: "keep" | "complete" | "drop") => void } = {};
 
 jest.mock("@/components/workouts/forge-sheets", () => ({
+  SetMenuSheet: (props: { onRemove: () => void }) => {
+    const { createElement } = require("react");
+    const { Pressable, Text } = require("react-native");
+    return createElement(Pressable, { onPress: props.onRemove }, createElement(Text, null, "Remove set"));
+  },
   ConfirmSheet: () => null,
   ExercisePickerSheet: () => null,
   NoteSheet: () => null,
@@ -238,12 +243,13 @@ describe("ForgeSession pending numeric drafts", () => {
     );
 
     await type(renderer, "Set 1 weight", "99");
-    // Long-press the first set's number badge: removeSet.
+    // Open the first set menu, then remove it while a numeric draft exists.
     const badge = renderer.root.findAll(
-      (n) => n.props.accessibilityLabel === "Tap to mark as warm-up",
+      (n) => n.props.accessibilityLabel === "Set 1 options",
     )[0];
 
-    await act(async () => (badge?.props.onLongPress as () => void)());
+    await act(async () => (badge?.props.onPress as () => void)());
+    await pressText(renderer, "Remove set");
     await act(async () => {
       await flushRef.current?.();
     });

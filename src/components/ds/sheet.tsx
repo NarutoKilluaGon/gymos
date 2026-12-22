@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Font, Radius } from "@/constants/design";
 import { useTheme } from "@/contexts/theme-context";
+import { useReducedMotion } from "@/utils/motion";
 import { IconButton } from "./icon-button";
 
 export type SheetProps = {
@@ -52,6 +53,7 @@ export function Sheet({
   scroll = true,
 }: SheetProps) {
   const theme = useTheme();
+  const reducedMotion = useReducedMotion();
   const insets = useGuardedInsets();
   const { height: windowHeight } = useWindowDimensions();
   const maxPaneHeight = Math.round(windowHeight * 0.88);
@@ -60,7 +62,7 @@ export function Sheet({
     <Modal
       visible={visible}
       transparent
-      animationType="slide"
+      animationType={reducedMotion ? "none" : "slide"}
       onRequestClose={onClose}
     >
       <KeyboardAvoidingView
@@ -153,6 +155,9 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFill,
   },
   pane: {
+    width: "100%",
+    maxWidth: 720,
+    alignSelf: "center",
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     borderWidth: 1,

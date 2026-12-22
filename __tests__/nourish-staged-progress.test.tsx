@@ -110,7 +110,7 @@ describe("Nourish Staged Progress Sheet (Step 3)", () => {
 
     const root = renderer!.root;
     const headerTexts = root.findAllByType(Text).map((t) => t.props.children);
-    expect(headerTexts).toContain("Waking up the estimator... (first one can take up to 45s)");
+    expect(headerTexts).toContain("Preparing your food estimate...");
   });
 
   it("renders static dot instead of ActivityIndicator when reduced motion is active", () => {

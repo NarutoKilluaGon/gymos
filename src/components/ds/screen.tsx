@@ -52,7 +52,7 @@ export function Screen({
 
   const isWeb = Platform.OS === "web";
   const webWrapperStyle = isWeb
-    ? { maxWidth: 800, width: "100%" as const, alignSelf: "center" as const }
+    ? { maxWidth: 720, width: "100%" as const, alignSelf: "center" as const }
     : undefined;
 
   const bottomInset = (insets.bottom || 0) + bottomPadding;

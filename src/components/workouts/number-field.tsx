@@ -154,12 +154,12 @@ export function DraftTextField({
 
 const styles = StyleSheet.create({
   numberInput: {
-    width: 68,
-    height: 44,
+    width: "100%",
+    minHeight: 48,
     borderRadius: 12,
     backgroundColor: "transparent",
     borderWidth: 1,
-    borderColor: Q.color.lineStrong,
+    borderColor: Q.color.control,
     color: Q.color.ink,
     textAlign: "center",
     fontSize: 16,

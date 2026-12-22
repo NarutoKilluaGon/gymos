@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { Alert, AppState, type AppStateStatus } from "react-native";
+import { AppState, type AppStateStatus } from "react-native";
 
 import { TodayView } from "@/components/nutrition/today-view";
 import { useFoodLogger, type FoodLogger } from "@/hooks/use-food-logger";
@@ -21,6 +21,7 @@ jest.mock("@/utils/toast", () => ({ showToast: jest.fn(), showUndoToast: jest.fn
 // lucide-react-native ships ESM that Jest's transform ignores; the icons are
 // decoration only, so stand in null components for the four TodayView uses.
 jest.mock("lucide-react-native", () => ({
+  X: () => null,
   Calendar: () => null,
   ChevronLeft: () => null,
   ChevronRight: () => null,
@@ -353,21 +354,15 @@ describe("Nourish TodayView day handling", () => {
     await run(() => mockUi.cardioSave!({ name: "Walk", detail: "", minutes: 10, kcal: 50 }));
     expect(view.actions.addCardio).toHaveBeenLastCalledWith("2026-10-05", expect.anything());
 
-    // "Repeat yesterday" previews copying the day before the day it lands on.
-    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
-    view.press("Repeat yesterday");
-
-    expect(alertSpy).toHaveBeenCalled();
-    const [title, , buttons] = alertSpy.mock.calls[alertSpy.mock.calls.length - 1]!;
-    expect(title).toContain("2026-10-05");
-    const copyBtn = buttons?.find((b) => b.text === "Copy meals");
-    copyBtn?.onPress?.();
+    // Copy preview resolves its destination at tap time, then saves that date.
+    view.press("Copy from yesterday");
+    expect(view.texts()).toContain("2026-10-05");
+    await run(() => view.press("Copy 1 item"));
 
     const [source, target] = lastCall(view.actions.copySelected as jest.Mock) as [Meal[], string];
 
     expect(target).toBe("2026-10-05");
     expect(source.map((meal) => meal.id)).toEqual(["a"]);
-    alertSpy.mockRestore();
   });
 
   it("5. a deliberately selected past day stays pinned across the rollover", async () => {
@@ -435,7 +430,7 @@ describe("Nourish TodayView day handling", () => {
 
     const view = mountToday();
 
-    view.press("Add manually");
+    view.press("Enter manually");
     expect(mockUi.logger!.manual).toMatchObject({ dayKey: "2026-10-04", at: "23:58" });
 
     tick(121_000);

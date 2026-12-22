@@ -241,7 +241,7 @@ export async function copySelectedMeals(
 ): Promise<Meal[]> {
   if (selectedMeals.length === 0) return [];
   const created = await repeatDay(selectedMeals, toKey);
-  await reopenDayAsPartial(toKey);
+  await reopenDayAsPartial(toKey).catch(() => undefined);
   return created;
 }
 

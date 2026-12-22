@@ -65,7 +65,7 @@ function mockNourish() {
 }
 
 describe("TodayView Dock & Keyboard Positioning (Step 1 & 2)", () => {
-  it("renders dock with multiline input, 44dp send target, and proper initial state", () => {
+  it("renders dock with multiline input, clear review action, and proper initial state", () => {
     const nourish = mockNourish();
     let renderer: TestRenderer.ReactTestRenderer;
 
@@ -79,13 +79,13 @@ describe("TodayView Dock & Keyboard Positioning (Step 1 & 2)", () => {
 
     // Find TextInput
     const input = root.findByType(TextInput);
-    expect(input.props.placeholder).toBe("Log anything: 2 rotis, dal, paneer bhurji");
+    expect(input.props.placeholder).toBe("Type food or cardio...");
     expect(input.props.multiline).toBe(true);
     expect(input.props.accessibilityLabel).toBe("Log food or cardio");
 
     // Find Send button by accessibilityLabel
     const sendNodes = root.findAll(
-      (n) => n.props?.accessibilityLabel === "Log",
+      (n) => n.props?.accessibilityLabel === "Review food or cardio",
     );
     expect(sendNodes.length).toBeGreaterThan(0);
     const sendBtn = sendNodes[0];
@@ -111,7 +111,7 @@ describe("TodayView Dock & Keyboard Positioning (Step 1 & 2)", () => {
     });
 
     const sendNodes = root.findAll(
-      (n) => n.props?.accessibilityLabel === "Log",
+      (n) => n.props?.accessibilityLabel === "Review food or cardio",
     );
     expect(sendNodes.length).toBeGreaterThan(0);
     const sendBtn = sendNodes[0];

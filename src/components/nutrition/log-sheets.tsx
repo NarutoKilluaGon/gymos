@@ -205,7 +205,7 @@ function ConversionRow({
         <View style={[s.checkboxBox, saveAsServing && s.checkboxBoxChecked]}>
           {saveAsServing ? <Text style={s.checkboxTick}>✓</Text> : null}
         </View>
-        <Text style={s.checkboxLabel}>Save as my serving size</Text>
+        <Text style={s.checkboxLabel}>Remember for this food</Text>
       </Pressable>
       <View style={s.failedActionsRow}>
         <Pressable
@@ -224,6 +224,11 @@ function ConversionRow({
 export function ReviewSheet({ logger }: { logger: FoodLogger }) {
   const reducedMotion = useReducedMotion();
   const { review, setReview, busy } = logger;
+  const [editingRows, setEditingRows] = useState<Set<string>>(new Set());
+  if (!review && editingRows.size > 0) setEditingRows(new Set());
+  const setEditing = (key: string, editing: boolean) => setEditingRows((old) => {
+    const next = new Set(old); if (editing) next.add(key); else next.delete(key); return next;
+  });
   const stagedSegments = review?.stagedSegments;
   const items = review?.items ?? [];
   const calories = items.reduce((sum, i) => sum + i.calories * i.multiplier, 0);
@@ -238,11 +243,11 @@ export function ReviewSheet({ logger }: { logger: FoodLogger }) {
     ? stagedSegments.some((s) => s.status === "failed")
     : false;
 
-  const isSaveDisabled = hasEstimating || hasFailed || items.length === 0 || !timeOk;
+  const isSaveDisabled = editingRows.size > 0 || hasEstimating || hasFailed || items.length === 0 || !timeOk;
 
   let title = "Check before saving";
   if (review?.isColdStart) {
-    title = "Waking up the estimator... (first one can take up to 45s)";
+    title = "Preparing your food estimate...";
   } else if (hasEstimating) {
     const current = review?.estimatingProgress?.current ?? 1;
     const total = review?.estimatingProgress?.total ?? 1;
@@ -270,6 +275,8 @@ export function ReviewSheet({ logger }: { logger: FoodLogger }) {
         </>
       }
     >
+      {editingRows.size > 0 ? <Text style={s.notice}>Finish or cancel your item edit before saving.</Text> : null}
+      {hasFailed ? <Text accessibilityRole="alert" style={s.notice}>Check the items below before saving. Your other items are kept.</Text> : null}
       {review?.notice ? <Text style={s.notice}>{review.notice}</Text> : null}
       {logger.eatingOut ? (
         <Text style={s.notice}>
@@ -331,6 +338,7 @@ export function ReviewSheet({ logger }: { logger: FoodLogger }) {
               <FoodItemCard
                 key={seg.id}
                 item={seg.item}
+                onEditingChange={(editing) => setEditing(seg.id, editing)}
                 status={seg.status}
                 onChange={(next) => logger.updateStagedItem(seg.id, next)}
                 onRemove={() => logger.removeStagedSegment(seg.id)}
@@ -342,8 +350,9 @@ export function ReviewSheet({ logger }: { logger: FoodLogger }) {
       ) : (
         items.map((item, index) => (
           <FoodItemCard
-            key={`${item.name}-${index}`}
+            key={item.draftId ?? index}
             item={item}
+            onEditingChange={(editing) => setEditing(item.draftId ?? String(index), editing)}
             status={
               item.calories === 0 && item.protein === 0 && item.carbs === 0 && item.fat === 0
                 ? "needs-input"

@@ -151,7 +151,7 @@ export function ExerciseCard({
       {/* Progress or tip badges */}
       {exercise.progressed ? (
         <Text style={styles.progressText}>
-          {`Hit every rep last time. Up ${unit === "kg" ? "2.5 kg" : "5 lb"}.`}
+          {`Planned load updated. Check the weight before your next set.`}
         </Text>
       ) : null}
       {exercise.tip ? (
@@ -184,7 +184,7 @@ export function ExerciseCard({
         <Text style={[styles.th, styles.thSet]}>SET</Text>
         <Text style={[styles.th, styles.thInput]}>{weightHeader}</Text>
         <Text style={[styles.th, styles.thInput]}>{repsHeader}</Text>
-        <Text style={[styles.th, styles.thPrev]}>PREV</Text>
+        <Text style={[styles.th, styles.thPrev]}>Previous</Text>
         <Text style={[styles.th, styles.thCheck]}>✓</Text>
       </View>
 
@@ -262,7 +262,8 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: F.line,
-    padding: 16,
+    paddingVertical: 16,
+    paddingHorizontal: 0,
     marginTop: 16,
   },
   linkedRail: {
@@ -377,7 +378,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 8,
+    gap: 4,
     paddingVertical: 4,
     paddingHorizontal: 2,
   },
@@ -390,7 +391,7 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   thSet: {
-    width: 32,
+    width: 44,
     textAlign: "center",
   },
   thInput: {
@@ -399,6 +400,7 @@ const styles = StyleSheet.create({
   },
   thPrev: {
     width: 58,
+    letterSpacing: 0,
   },
   thCheck: {
     width: 44,
