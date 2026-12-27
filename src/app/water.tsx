@@ -1,29 +1,42 @@
 import React, { useCallback, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
+import Svg, { Line, Rect, Text as SvgText } from "react-native-svg";
 import { Trash2 } from "lucide-react-native";
 
 import { HeroStat } from "@/components/ds/hero-stat";
 import { ModulePage } from "@/components/ds/module-page";
 import { DAILY_TARGETS } from "@/constants/targets";
 import { Q } from "@/constants/quiet";
-import { getTodayKey } from "@/utils/date";
 import {
   addWater,
   getTodayWaterEntries,
+  getWaterHistoryTotals,
   removeLastWaterToday,
   removeWaterEntry,
 } from "@/storage/repositories/water";
 import type { WaterEntry } from "@/types/gymos";
+import { dateFromKey, getTodayKey } from "@/utils/date";
 import { showToast } from "@/utils/toast";
+
+const CUP_SIZES = [150, 250, 350, 500] as const;
+const WEEKDAYS = ["S", "M", "T", "W", "T", "F", "S"];
 
 export default function WaterScreen() {
   const router = useRouter();
   const [entries, setEntries] = useState<WaterEntry[]>([]);
+  const [history, setHistory] = useState<{ dateKey: string; totalMl: number }[]>([]);
+  const [cupMl, setCupMl] = useState<number>(250);
+  const [customInput, setCustomInput] = useState("");
 
   const load = useCallback(async () => {
     try {
-      setEntries(await getTodayWaterEntries());
+      const [todayEntries, days] = await Promise.all([
+        getTodayWaterEntries(),
+        getWaterHistoryTotals(7),
+      ]);
+      setEntries(todayEntries);
+      setHistory(days);
     } catch {
       setEntries([]);
     }
@@ -39,8 +52,13 @@ export default function WaterScreen() {
   const targetMl = DAILY_TARGETS.waterL * 1000;
 
   const handleAdd = async (ml: number) => {
+    if (!Number.isFinite(ml) || ml < 25 || ml > 3000) {
+      showToast("Enter 25–3000 ml");
+      return;
+    }
     try {
-      await addWater(ml);
+      await addWater(Math.round(ml));
+      setCustomInput("");
       await load();
     } catch {
       showToast("Couldn't save water");
@@ -67,6 +85,9 @@ export default function WaterScreen() {
     }
   };
 
+  const maxBar = Math.max(targetMl, ...history.map((h) => h.totalMl), 1);
+  const targetY = 92 - (targetMl / maxBar) * 76;
+
   return (
     <ModulePage
       title="Water"
@@ -83,22 +104,35 @@ export default function WaterScreen() {
         }
       />
 
+      {/* Cup size picker */}
+      <Text style={styles.sectionTitle}>Cup size</Text>
+      <View style={styles.cups}>
+        {CUP_SIZES.map((sz) => {
+          const active = cupMl === sz;
+          return (
+            <Pressable
+              key={sz}
+              accessibilityRole="button"
+              onPress={() => setCupMl(sz)}
+              style={[styles.cupChip, active && styles.cupChipActive]}
+            >
+              <Text style={[styles.cupText, active && styles.cupTextActive]}>
+                {`${sz} ml`}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {/* Primary quick actions */}
       <View style={styles.actions}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Add 250 ml water"
+          accessibilityLabel={`Add ${cupMl} ml water`}
           style={[styles.btn, styles.btnPrimary]}
-          onPress={() => void handleAdd(250)}
+          onPress={() => void handleAdd(cupMl)}
         >
-          <Text style={styles.btnPrimaryText}>+250 ml</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Add 500 ml water"
-          style={styles.btn}
-          onPress={() => void handleAdd(500)}
-        >
-          <Text style={styles.btnText}>+500 ml</Text>
+          <Text style={styles.btnPrimaryText}>{`+${cupMl} ml`}</Text>
         </Pressable>
         {entries.length > 0 ? (
           <Pressable
@@ -107,10 +141,76 @@ export default function WaterScreen() {
             style={styles.btn}
             onPress={() => void handleUndo()}
           >
-            <Text style={styles.btnText}>Undo</Text>
+            <Text style={styles.btnText}>Undo last</Text>
           </Pressable>
         ) : null}
       </View>
+
+      {/* Custom amount */}
+      <View style={styles.customRow}>
+        <TextInput
+          value={customInput}
+          onChangeText={setCustomInput}
+          placeholder="Custom ml (e.g. 750)"
+          placeholderTextColor={Q.color.mute}
+          keyboardType="number-pad"
+          style={styles.input}
+        />
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => void handleAdd(Number(customInput.trim()))}
+          style={styles.btn}
+        >
+          <Text style={styles.btnText}>Add</Text>
+        </Pressable>
+      </View>
+
+      {/* 7-day SVG hydration bar chart */}
+      {history.length > 0 ? (
+        <View style={styles.chartCard}>
+          <Text style={styles.chartLabel}>Last 7 days</Text>
+          <Svg width="100%" height={112} viewBox="0 0 320 112">
+            <Line
+              x1="12"
+              y1={targetY}
+              x2="308"
+              y2={targetY}
+              stroke={Q.accent.cyan}
+              strokeWidth="1"
+              strokeDasharray="4 4"
+              opacity={0.6}
+            />
+            {history.map((day, idx) => {
+              const barH = Math.max(4, (day.totalMl / maxBar) * 76);
+              const x = 18 + idx * 42;
+              const isToday = day.dateKey === getTodayKey();
+              const letter = WEEKDAYS[dateFromKey(day.dateKey).getDay()] ?? "";
+              return (
+                <React.Fragment key={day.dateKey}>
+                  <Rect
+                    x={x}
+                    y={92 - barH}
+                    width="24"
+                    height={barH}
+                    rx="6"
+                    fill={day.totalMl >= targetMl ? Q.accent.cyan : Q.color.lineStrong}
+                    opacity={isToday ? 1 : 0.78}
+                  />
+                  <SvgText
+                    x={x + 12}
+                    y="108"
+                    textAnchor="middle"
+                    fill={isToday ? Q.color.ink : Q.color.mute}
+                    fontSize="10"
+                  >
+                    {letter}
+                  </SvgText>
+                </React.Fragment>
+              );
+            })}
+          </Svg>
+        </View>
+      ) : null}
 
       <Text style={styles.sectionTitle}>Today&apos;s logs</Text>
       {entries.length === 0 ? (
@@ -125,7 +225,7 @@ export default function WaterScreen() {
             return (
               <View key={entry.id} style={styles.row}>
                 <View>
-                  <Text style={styles.rowTitle}>{entry.amountMl} ml</Text>
+                  <Text style={styles.rowTitle}>{`${entry.amountMl} ml`}</Text>
                   <Text style={styles.rowMeta}>{time}</Text>
                 </View>
                 <Pressable
@@ -146,15 +246,50 @@ export default function WaterScreen() {
 }
 
 const styles = StyleSheet.create({
+  cups: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginBottom: 14,
+  },
+  cupChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: Q.color.line,
+  },
+  cupChipActive: { borderColor: Q.accent.cyan },
+  cupText: {
+    fontFamily: Q.font.sansMedium,
+    fontSize: 13,
+    color: Q.color.mute,
+  },
+  cupTextActive: { color: Q.color.ink },
   actions: {
     flexDirection: "row",
     gap: 10,
-    marginTop: 20,
-    marginBottom: 28,
+    marginBottom: 12,
+  },
+  customRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginBottom: 20,
+  },
+  input: {
+    flex: 1,
+    height: 44,
+    borderWidth: 1,
+    borderColor: Q.color.lineStrong,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    color: Q.color.ink,
+    fontFamily: Q.font.sansRegular,
+    fontSize: 14,
   },
   btn: {
     height: 44,
-    paddingHorizontal: 16,
+    paddingHorizontal: 18,
     borderRadius: 14,
     borderWidth: 1,
     borderColor: Q.color.lineStrong,
@@ -162,6 +297,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   btnPrimary: {
+    flex: 1,
     backgroundColor: Q.color.ink,
     borderColor: Q.color.ink,
   },
@@ -175,11 +311,26 @@ const styles = StyleSheet.create({
     fontFamily: Q.font.sansMedium,
     fontSize: 14,
   },
+  chartCard: {
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Q.color.line,
+    backgroundColor: Q.color.surface,
+    padding: 14,
+    marginBottom: 22,
+    gap: 6,
+  },
+  chartLabel: {
+    fontFamily: Q.font.sansRegular,
+    fontSize: 12,
+    color: Q.color.mute,
+  },
   sectionTitle: {
     fontFamily: Q.font.sansRegular,
     fontSize: 13,
     color: Q.color.mute,
-    marginBottom: 10,
+    marginTop: 18,
+    marginBottom: 8,
   },
   empty: {
     fontFamily: Q.font.sansRegular,

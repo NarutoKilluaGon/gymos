@@ -30,6 +30,12 @@ import {
 } from "@/services/steps";
 import { addDaysToKey, getTodayKey } from "@/utils/date";
 import { showToast } from "@/utils/toast";
+import {
+  extraStepBonusKcal,
+  STEP_BASELINE_MIDPOINTS,
+  type StepBaselineBand,
+} from "@/services/nourish/adaptive-tdee";
+import { peekAccountMeta } from "@/storage/repositories/account";
 
 const WEEKDAY_LETTERS = ["S", "M", "T", "W", "T", "F", "S"];
 
@@ -44,13 +50,15 @@ export default function MoveScreen() {
   const [targetInput, setTargetInput] = useState("8000");
   const [showManualModal, setShowManualModal] = useState(false);
   const [manualInput, setManualInput] = useState("");
+  const [baselineBand, setBaselineBand] = useState<StepBaselineBand>("normal");
 
   const loadData = useCallback(async () => {
-    const [currentSteps, stepGoal, allSteps, perm] = await Promise.all([
+    const [currentSteps, stepGoal, allSteps, perm, meta] = await Promise.all([
       getTodaySteps(),
       getStepTarget(),
       getAllSteps(),
       getStepPermissionStatus(),
+      peekAccountMeta().catch(() => null),
     ]);
 
     setSteps(currentSteps);
@@ -58,6 +66,7 @@ export default function MoveScreen() {
     setTargetInput(String(stepGoal));
     setHistory(allSteps);
     setPermissionStatus(perm);
+    if (meta?.stepBaselineBand) setBaselineBand(meta.stepBaselineBand);
   }, []);
 
   useFocusEffect(
@@ -292,7 +301,16 @@ export default function MoveScreen() {
         <HeroStat
           value={steps.toLocaleString()}
           unit={displayUnit}
-          sentence={sentence}
+          sentence={(() => {
+            const bonus = extraStepBonusKcal({
+              steps,
+              baselineBand,
+              weightKg: 70,
+            });
+            return bonus > 0
+              ? `${sentence} · +${bonus} kcal above your ${STEP_BASELINE_MIDPOINTS[baselineBand].toLocaleString()} baseline.`
+              : `${sentence} · Baseline band: ${STEP_BASELINE_MIDPOINTS[baselineBand].toLocaleString()} steps/day.`;
+          })()}
         />
       }
       secondaryActions={manualLink}

@@ -1,3 +1,4 @@
+import { appendEvent } from "@/storage/events";
 import { createMutex } from "@/storage/mutex";
 import { getStorage, setStorage } from "@/storage/storage";
 import type { CardioLog, CardioMap } from "@/types/nourish";
@@ -39,35 +40,55 @@ export async function addCardioLog(
   dateKey: string,
   entry: Omit<CardioLog, "id" | "loggedAt">,
 ): Promise<CardioLog> {
-  return cardioMutex.runExclusive(async () => {
+  const log = await cardioMutex.runExclusive(async () => {
     const map = clean(await getStorage<unknown>(CARDIO_KEY));
-    const log: CardioLog = {
+    const created: CardioLog = {
       ...entry,
       id: createId(),
       loggedAt: new Date().toISOString(),
     };
 
-    map[dateKey] = [...(map[dateKey] ?? []), log];
+    map[dateKey] = [...(map[dateKey] ?? []), created];
 
     await setStorage(CARDIO_KEY, map);
 
-    return log;
+    return created;
   });
+
+  await appendEvent("workout.cardio.logged", {
+    workoutId: `daily-${dateKey}`,
+    cardioId: log.id,
+    activity: log.activity ?? log.name,
+    durationMin: log.minutes ?? log.durationMin ?? 0,
+    ...(log.distanceKm !== undefined ? { distanceKm: log.distanceKm } : {}),
+    calories: Math.round(log.kcal),
+  });
+
+  return log;
 }
 
 export async function removeCardioLog(
   dateKey: string,
   id: string,
 ): Promise<void> {
-  await cardioMutex.runExclusive(async () => {
+  const existed = await cardioMutex.runExclusive(async () => {
     const map = clean(await getStorage<unknown>(CARDIO_KEY));
+    const before = (map[dateKey] ?? []).length;
     const remaining = (map[dateKey] ?? []).filter((log) => log.id !== id);
 
     if (remaining.length === 0) delete map[dateKey];
     else map[dateKey] = remaining;
 
     await setStorage(CARDIO_KEY, map);
+    return remaining.length < before;
   });
+
+  if (existed) {
+    await appendEvent("workout.cardio.removed", {
+      workoutId: `daily-${dateKey}`,
+      cardioId: id,
+    });
+  }
 }
 
 export async function restoreCardioLog(

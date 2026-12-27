@@ -375,7 +375,18 @@ export async function getTimeline(): Promise<TimelineItem[]> {
       timestamp: entry.timestamp,
       text: entry.text,
       ...(entry.mood ? { mood: entry.mood } : {}),
+      ...(entry.pinned ? { pinned: true } : {}),
+      ...(entry.order !== undefined ? { order: entry.order } : {}),
     }));
+
+  // Subtract any water.removed tombstones per day so Journal matches actual net hydration
+  const waterRemovedByDay = new Map<string, number>();
+  for (const ev of events) {
+    if (ev.type !== "water.removed") continue;
+    const dayKey = dateKeyFromTimestamp(ev.timestamp) ?? ev.timestamp.slice(0, 10);
+    const amt = Number((ev.payload as { amountMl?: number })?.amountMl ?? 0);
+    waterRemovedByDay.set(dayKey, (waterRemovedByDay.get(dayKey) ?? 0) + amt);
+  }
 
   // Collapse multiple water logs on the same day into one summed entry so
   // rapid hydration taps don't flood the unified Journal timeline.
@@ -403,7 +414,15 @@ export async function getTimeline(): Promise<TimelineItem[]> {
     }
   }
 
-  return [...nonWaterEvents, ...Array.from(collapsedWater.values()), ...journalItems].sort(
+  const netWaterItems: TimelineItem[] = [];
+  for (const [dayKey, item] of collapsedWater.entries()) {
+    const net = item.amountMl - (waterRemovedByDay.get(dayKey) ?? 0);
+    if (net > 0) {
+      netWaterItems.push({ ...item, amountMl: net });
+    }
+  }
+
+  return [...nonWaterEvents, ...netWaterItems, ...journalItems].sort(
     (a, b) =>
       new Date(b.timestamp).getTime() -
       new Date(a.timestamp).getTime(),

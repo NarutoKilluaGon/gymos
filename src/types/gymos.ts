@@ -359,6 +359,10 @@ export type JournalEntry = {
   text: string;
   mood?: "great" | "good" | "okay" | "tired" | "rough";
   timestamp: Timestamp;
+  /** Pinned thoughts surface inside Compass for long-term context. */
+  pinned?: boolean;
+  /** Manual display order within a day for Notion-style note reordering. */
+  order?: number;
 };
 
 export type GoalType =

@@ -11,8 +11,13 @@ import { ToastHost } from '@/components/ui/toast-host';
 import { ModulesProvider } from '@/contexts/modules-context';
 import { getOnboardingComplete } from '@/storage/repositories/onboarding';
 import { startStepTracking, stopStepTracking } from '@/services/steps';
-import { applyReminders, setupNotifications } from '@/services/notifications';
+import { applyReminders, scheduleSmartNudges, setupNotifications } from '@/services/notifications';
 import { getReminderPrefs } from '@/storage/repositories/reminders';
+import { getStreak } from '@/services/streak';
+import { getTodayMeals } from '@/storage/repositories/meals';
+import { getNourishSettings } from '@/storage/repositories/nourish-settings';
+import { getAllSessions } from '@/storage/repositories/workout-sessions';
+import { addDaysToKey, getTodayKey } from '@/utils/date';
 import { initCrashReporting } from '@/services/crash-reporting';
 import { Q } from '@/constants/quiet';
 
@@ -57,6 +62,30 @@ export default function TabLayout() {
         const prefs = await getReminderPrefs();
         if (!cancelled) {
           await applyReminders(prefs);
+          // Best-effort deterministic smart nudges (max 2/day, quiet hours respected)
+          const today = getTodayKey();
+          const weekAgo = addDaysToKey(today, -6);
+          const [streak, meals, nSettings, sessions] = await Promise.all([
+            getStreak().catch(() => ({ days: 0, todayActive: false })),
+            getTodayMeals().catch(() => []),
+            getNourishSettings().catch(() => null),
+            getAllSessions().catch(() => []),
+          ]);
+          const workoutsLast7Days = sessions.filter(
+            (s) => Boolean(s.endedAt) && s.date && s.date >= weekAgo && s.date <= today,
+          ).length;
+          const proteinEatenG = meals.reduce((sum, m) => sum + (m.protein ?? 0), 0);
+          await scheduleSmartNudges({
+            hour: new Date().getHours(),
+            proteinEatenG,
+            proteinTargetG: nSettings?.protein ?? 0,
+            mealsLoggedToday: meals.length,
+            workoutsLast7Days,
+            plannedWorkoutsPerWeek: 4,
+            daysSinceLastWeighIn: null,
+            streakDays: streak.days,
+            todayActive: streak.todayActive,
+          });
         }
       } catch {
         // Notifications are best-effort; never block app startup.

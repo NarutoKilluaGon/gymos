@@ -164,6 +164,42 @@ export async function addProgressPhoto(
   }
 }
 
+/** Update pose tag, body-part kind, or optional measurement caption after upload. */
+export async function updateProgressPhoto(
+  id: string,
+  patch: Partial<Pick<ProgressPhoto, "kind" | "pose" | "note">>,
+): Promise<ProgressPhoto | null> {
+  const updated = await photosMutex.runExclusive(async () => {
+    const current = await getProgressPhotos();
+    let found: ProgressPhoto | null = null;
+    const next = current.map((item) => {
+      if (item.id !== id) return item;
+      found = {
+        ...item,
+        ...(patch.kind !== undefined ? { kind: patch.kind } : {}),
+        ...(patch.pose !== undefined ? { pose: patch.pose } : {}),
+        ...(patch.note !== undefined ? { note: patch.note } : {}),
+      };
+      return found;
+    });
+    if (found) {
+      await setStorage(PHOTOS_KEY, next);
+    }
+    return found;
+  });
+
+  if (updated) {
+    const photo = updated as ProgressPhoto;
+    await appendEvent("photo.updated", {
+      photoId: photo.id,
+      kind: photo.kind,
+      pose: photo.pose,
+      note: photo.note,
+    });
+  }
+  return updated;
+}
+
 export async function deleteProgressPhoto(
   id: string,
 ): Promise<void> {

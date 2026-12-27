@@ -1,4 +1,4 @@
-import { Plus } from "lucide-react-native";
+import { ChevronDown, ChevronUp, Plus } from "lucide-react-native";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Font } from "@/constants/design";
@@ -35,6 +35,10 @@ type ExerciseCardProps = {
   onApplyProgression?: (weight: number) => void;
   /** Persistent form/setup cue remembered across sessions. */
   pinnedCue?: string;
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
 };
 
 export function ExerciseCard({
@@ -57,6 +61,10 @@ export function ExerciseCard({
   progressionSuggestion,
   onApplyProgression,
   pinnedCue,
+  canMoveUp,
+  canMoveDown,
+  onMoveUp,
+  onMoveDown,
 }: ExerciseCardProps) {
   // Format the "Last" line with shared set group notation:
   // e.g., "Last · 3 × 20 @ 35 kg" or "Last · 35 kg × 20, 30 kg × 12"
@@ -99,18 +107,48 @@ export function ExerciseCard({
           </Text>
         </View>
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Options for ${exercise.name}`}
-          onPress={() => {
-            tap();
-            onOptionsPress();
-          }}
-          style={styles.overflowBtn}
-          hitSlop={8}
-        >
-          <Text style={styles.overflowBtnText}>⋯</Text>
-        </Pressable>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
+          {canMoveUp && onMoveUp ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Move ${exercise.name} up`}
+              onPress={() => {
+                tap();
+                onMoveUp();
+              }}
+              hitSlop={6}
+              style={styles.overflowBtn}
+            >
+              <ChevronUp size={16} color={F.mute} />
+            </Pressable>
+          ) : null}
+          {canMoveDown && onMoveDown ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Move ${exercise.name} down`}
+              onPress={() => {
+                tap();
+                onMoveDown();
+              }}
+              hitSlop={6}
+              style={styles.overflowBtn}
+            >
+              <ChevronDown size={16} color={F.mute} />
+            </Pressable>
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Options for ${exercise.name}`}
+            onPress={() => {
+              tap();
+              onOptionsPress();
+            }}
+            style={styles.overflowBtn}
+            hitSlop={8}
+          >
+            <Text style={styles.overflowBtnText}>⋯</Text>
+          </Pressable>
+        </View>
       </View>
 
       {/* "Last" summary line */}

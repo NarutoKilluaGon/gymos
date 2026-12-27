@@ -1,3 +1,4 @@
+import { appendEvent } from "@/storage/events";
 import { getStorage, setStorage } from "@/storage/storage";
 
 const CUES_KEY = "gymos.exercise-cues.v1";
@@ -21,6 +22,7 @@ export async function setExerciseCue(
   cue: string,
 ): Promise<Record<string, string>> {
   const all = await getAllExerciseCues();
+  const previous = all[exerciseId] ?? "";
   const trimmed = cue.trim();
   const next = { ...all };
   if (trimmed) {
@@ -29,5 +31,13 @@ export async function setExerciseCue(
     delete next[exerciseId];
   }
   await setStorage(CUES_KEY, next);
+  if (previous !== trimmed) {
+    await appendEvent("target.changed", {
+      module: "forge",
+      key: `cue:${exerciseId}`,
+      from: previous,
+      to: trimmed,
+    });
+  }
   return next;
 }

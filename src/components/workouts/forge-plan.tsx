@@ -9,7 +9,9 @@ import {
   View,
 } from "react-native";
 import Reanimated from "react-native-reanimated";
-import { ChevronLeft, Plus } from "lucide-react-native";
+import { ChevronLeft, Plus, X } from "lucide-react-native";
+import { Modal } from "react-native";
+import { GuidesBrowser } from "@/components/guides/guides-browser";
 
 import { Crossfade } from "@/components/ds/seg";
 import { LibraryList, type LibraryItem, type LibraryScopeTab } from "@/components/ds/library-list";
@@ -62,6 +64,69 @@ import type { CatalogExercise, ForgeSettings, Plan, PlanExercise } from "@/types
 import { showToast, showUndoToast } from "@/utils/toast";
 
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+
+function GuidesLinkButton() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Pressable
+        onPress={() => setOpen(true)}
+        hitSlop={8}
+        style={{ paddingHorizontal: 8, paddingVertical: 6 }}
+        accessibilityRole="button"
+        accessibilityLabel="Open training guides"
+      >
+        <Text style={{ fontFamily: Q.font.sansMedium, fontSize: 13, color: F.acc }}>
+          Guides
+        </Text>
+      </Pressable>
+      <Modal
+        visible={open}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setOpen(false)}
+      >
+        <View style={{ flex: 1, justifyContent: "flex-end" }}>
+          <Pressable
+            style={{ ...StyleSheet.absoluteFill, backgroundColor: Q.color.scrim }}
+            onPress={() => setOpen(false)}
+          />
+          <View
+            style={{
+              maxHeight: "90%",
+              backgroundColor: Q.color.bg,
+              borderTopLeftRadius: 22,
+              borderTopRightRadius: 22,
+              padding: 20,
+            }}
+          >
+            <View
+              style={{
+                flexDirection: "row",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: 12,
+              }}
+            >
+              <Text style={{ fontFamily: Q.font.displaySemiBold, fontSize: 20, color: Q.color.ink }}>
+                Training guides
+              </Text>
+              <Pressable onPress={() => setOpen(false)} hitSlop={10}>
+                <X size={20} color={Q.color.ink} />
+              </Pressable>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <GuidesBrowser
+                initialCategory="training"
+                onNavigate={() => setOpen(false)}
+              />
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+    </>
+  );
+}
 const REST_CHOICES = [
   { value: 0, label: "Off" },
   { value: 60, label: "60s" },
@@ -365,6 +430,7 @@ export function PlanView({
           >
             <Text style={s.exercisesLinkText}>Exercises</Text>
           </Pressable>
+          <GuidesLinkButton />
         </View>
 
         {!plan ? (

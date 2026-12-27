@@ -1,8 +1,13 @@
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  GripVertical,
   Lock,
+  Pin,
   Search,
+  Share2,
   Trash2,
   X,
 } from "lucide-react-native";
@@ -14,6 +19,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -27,6 +33,9 @@ import { getTimeline } from "@/services/timeline";
 import {
   addJournalEntry,
   deleteJournalEntry,
+  formatJournalMarkdown,
+  reorderDayJournalEntries,
+  togglePinJournalEntry,
   updateJournalEntry,
 } from "@/storage/repositories/journal";
 import type { JournalEntry } from "@/types/gymos";
@@ -177,16 +186,69 @@ export function JournalTimeline({ onClose }: JournalTimelineProps) {
     return map;
   }, [items]);
 
-  // Chronological oldest -> newest for the selected day (Notes-app reading flow)
+  // Chronological oldest -> newest for activity; personal notes honour manual order when set
   const dayItems = useMemo(() => {
     return items
       .filter((item) => getDayKey(item.timestamp) === selectedDate)
       .filter((item) => (filterMode === "notes" ? item.kind === "journal" : true))
-      .sort(
-        (a, b) =>
-          new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
-      );
+      .sort((a, b) => {
+        if (a.kind === "journal" && b.kind === "journal") {
+          const oa = a.order;
+          const ob = b.order;
+          if (oa !== undefined && ob !== undefined && oa !== ob) return oa - ob;
+        }
+        return new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime();
+      });
   }, [items, selectedDate, filterMode]);
+
+  const dayNotes = useMemo(
+    () => dayItems.filter((i): i is Extract<TimelineItemType, { kind: "journal" }> => i.kind === "journal"),
+    [dayItems],
+  );
+
+  const handleTogglePin = async (id: string) => {
+    try {
+      const pinned = await togglePinJournalEntry(id);
+      await loadTimeline();
+      showToast(pinned ? "Pinned to Compass" : "Unpinned");
+    } catch {
+      showToast("Couldn't update pin");
+    }
+  };
+
+  const handleMoveNote = async (noteId: string, dir: -1 | 1) => {
+    const idx = dayNotes.findIndex((n) => n.id === noteId);
+    const swapIdx = idx + dir;
+    if (idx < 0 || swapIdx < 0 || swapIdx >= dayNotes.length) return;
+    const ids = dayNotes.map((n) => n.id);
+    const temp = ids[idx]!;
+    ids[idx] = ids[swapIdx]!;
+    ids[swapIdx] = temp;
+    try {
+      await reorderDayJournalEntries(selectedDate, ids);
+      await loadTimeline();
+    } catch {
+      showToast("Couldn't reorder notes");
+    }
+  };
+
+  const handleShareDay = async () => {
+    const md = formatJournalMarkdown(
+      `GymOS Journal · ${selectedDate}`,
+      dayNotes.map((n) => ({
+        id: n.id,
+        text: n.text,
+        mood: n.mood,
+        timestamp: n.timestamp,
+        pinned: n.pinned,
+      })),
+    );
+    try {
+      await Share.share({ message: md, title: `Journal · ${selectedDate}` });
+    } catch {
+      // Cancelled
+    }
+  };
 
   const activityCount = useMemo(
     () => dayItems.filter((i) => i.kind !== "journal").length,
@@ -309,22 +371,35 @@ export function JournalTimeline({ onClose }: JournalTimelineProps) {
             </Text>
           </View>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={searchOpen ? "Close search" : "Search journal"}
-          hitSlop={10}
-          onPress={() => {
-            setSearchOpen((prev) => !prev);
-            setSearchQuery("");
-          }}
-          style={styles.iconBtn}
-        >
-          {searchOpen ? (
-            <X size={18} color={Q.color.ink} />
-          ) : (
-            <Search size={18} color={Q.color.mute} />
-          )}
-        </Pressable>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+          {dayNotes.length > 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Share day journal as Markdown"
+              hitSlop={10}
+              onPress={() => void handleShareDay()}
+              style={styles.iconBtn}
+            >
+              <Share2 size={17} color={Q.color.mute} />
+            </Pressable>
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={searchOpen ? "Close search" : "Search journal"}
+            hitSlop={10}
+            onPress={() => {
+              setSearchOpen((prev) => !prev);
+              setSearchQuery("");
+            }}
+            style={styles.iconBtn}
+          >
+            {searchOpen ? (
+              <X size={18} color={Q.color.ink} />
+            ) : (
+              <Search size={18} color={Q.color.mute} />
+            )}
+          </Pressable>
+        </View>
       </View>
 
       {/* DateNavigator — identical feel to Forge & Nourish */}
@@ -456,26 +531,60 @@ export function JournalTimeline({ onClose }: JournalTimelineProps) {
                   );
                 }
 
-                // Editable personal diary note line
+                // Editable, reorderable, pinnable personal diary note block
                 const isEditing = editingId === item.id;
+                const noteIdx = dayNotes.findIndex((n) => n.id === item.id);
                 return (
                   <View key={`journal-${item.id}`} style={styles.noteBlock}>
                     <View style={styles.noteHeader}>
+                      <GripVertical size={13} color={Q.color.mute} />
                       <Text style={styles.timeCol}>{time}</Text>
                       {item.mood ? (
                         <Text style={styles.moodTag}>
                           {item.mood.charAt(0).toUpperCase() + item.mood.slice(1)}
                         </Text>
                       ) : null}
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="Delete note"
-                        hitSlop={8}
-                        onPress={() => handleDeleteNote(item.id)}
-                        style={styles.noteDeleteBtn}
-                      >
-                        <Trash2 size={13} color={Q.color.mute} />
-                      </Pressable>
+                      {item.pinned ? (
+                        <Text style={styles.moodTag}>Pinned</Text>
+                      ) : null}
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginLeft: "auto" }}>
+                        {noteIdx > 0 ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Move note up"
+                            hitSlop={6}
+                            onPress={() => void handleMoveNote(item.id, -1)}
+                          >
+                            <ChevronUp size={14} color={Q.color.mute} />
+                          </Pressable>
+                        ) : null}
+                        {noteIdx >= 0 && noteIdx < dayNotes.length - 1 ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Move note down"
+                            hitSlop={6}
+                            onPress={() => void handleMoveNote(item.id, 1)}
+                          >
+                            <ChevronDown size={14} color={Q.color.mute} />
+                          </Pressable>
+                        ) : null}
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={item.pinned ? "Unpin note" : "Pin note to Compass"}
+                          hitSlop={6}
+                          onPress={() => void handleTogglePin(item.id)}
+                        >
+                          <Pin size={13} color={item.pinned ? Q.accent.brass : Q.color.mute} />
+                        </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Delete note"
+                          hitSlop={6}
+                          onPress={() => handleDeleteNote(item.id)}
+                        >
+                          <Trash2 size={13} color={Q.color.mute} />
+                        </Pressable>
+                      </View>
                     </View>
 
                     {isEditing ? (

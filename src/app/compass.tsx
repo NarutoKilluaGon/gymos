@@ -15,8 +15,12 @@ import { dismissFindingAction } from "@/services/compass/state";
 import { getCompassFindings } from "@/services/compass/engine";
 import { computeCompassStats } from "@/services/compass/stats";
 import { computeTrainingArchetype } from "@/services/compass/archetype";
+import { computeAdaptiveTdee } from "@/services/nourish/adaptive-tdee";
+import { getPinnedJournalEntries } from "@/storage/repositories/journal";
+import type { JournalEntry } from "@/types/gymos";
 import { TabTourBanner } from "@/components/ds/tab-tour-banner";
 import { sessionVolumeKg } from "@/services/forge/load";
+import { dateKeyFromTimestamp } from "@/utils/date";
 import { buildEraComparison, extractChangeMarkers } from "@/services/compass/markers";
 import type {
   ChangeMarker,
@@ -62,6 +66,7 @@ export default function CompassScreen() {
   const [goalEditorVisible, setGoalEditorVisible] = useState(false);
   const [heatmap, setHeatmap] = useState<HeatmapWeek[]>([]);
   const [monthlies, setMonthlies] = useState<MonthlySummary[]>([]);
+  const [pinnedNotes, setPinnedNotes] = useState<JournalEntry[]>([]);
 
   // Subview navigation states
   const [selectedEraComparison, setSelectedEraComparison] = useState<EraComparison | null>(null);
@@ -80,15 +85,17 @@ export default function CompassScreen() {
     try {
       // The consistency calendar and monthly summary moved here from Hub's
       // Insights sheet, so they load alongside the Compass context.
-      const [res, weeks, summaries] = await Promise.all([
+      const [res, weeks, summaries, pinned] = await Promise.all([
         getCompassFindings(),
         getHeatmap().catch(() => [] as HeatmapWeek[]),
         getMonthlySummaries().catch(() => [] as MonthlySummary[]),
+        getPinnedJournalEntries().catch(() => [] as JournalEntry[]),
       ]);
       setContext(res.context);
       setFindings(res.findings);
       setHeatmap(weeks);
       setMonthlies(summaries);
+      setPinnedNotes(pinned);
     } catch {
       // Fallback
     } finally {
@@ -543,8 +550,52 @@ export default function CompassScreen() {
             const maxS = Math.max(1, shortAvg, fullAvg);
             const maxW = Math.max(1, lowWAvg, highWAvg);
 
+            // Adaptive TDEE & Weekend vs Weekday intake drift
+            const intakesByDay = new Map<string, number>();
+            for (const ev of context.events) {
+              if (ev.type !== "meal.logged") continue;
+              const dKey = dateKeyFromTimestamp(ev.timestamp);
+              const kcal = Number(ev.payload?.calories ?? 0);
+              if (dKey && kcal > 0) intakesByDay.set(dKey, (intakesByDay.get(dKey) ?? 0) + kcal);
+            }
+            const tdee = computeAdaptiveTdee({
+              intakes: Array.from(intakesByDay.entries()).map(([key, kcal]) => ({ key, kcal })),
+              weights: context.measurements
+                .filter((m) => m.type === "weight")
+                .map((m) => ({
+                  key: (m.date ?? m.timestamp).slice(0, 10),
+                  kg: m.unit === "lb" ? m.value * 0.45359237 : m.value,
+                })),
+            });
+            const wdVals: number[] = [];
+            const weVals: number[] = [];
+            for (const [dKey, kcal] of intakesByDay.entries()) {
+              if (kcal < 600) continue;
+              const dow = new Date(`${dKey}T12:00:00`).getDay();
+              if (dow === 0 || dow === 6) weVals.push(kcal);
+              else wdVals.push(kcal);
+            }
+            const wdAvg = avg(wdVals);
+            const weAvg = avg(weVals);
+            const maxCal = Math.max(1, wdAvg, weAvg);
+
+            // Recent timestamped changes feeding Compass
+            const changeEvents = context.events
+              .filter(
+                (ev) =>
+                  ev.type === "plan.created" ||
+                  ev.type === "plan.activated" ||
+                  ev.type === "plan.day.edited" ||
+                  ev.type === "target.changed" ||
+                  ev.type === "phase.created" ||
+                  ev.type === "phase.ended" ||
+                  ev.type === "northstar.changed",
+              )
+              .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+              .slice(0, 5);
+
             return (
-              <View style={{ paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: Q.color.line, marginBottom: 8, gap: 10 }}>
+              <View style={{ paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: Q.color.line, marginBottom: 8, gap: 12 }}>
                 <View>
                   <Text style={{ fontFamily: Q.font.sansRegular, fontSize: 12, color: Q.color.mute }}>
                     {`Pattern · ${archetype.label}`}
@@ -553,6 +604,40 @@ export default function CompassScreen() {
                     {archetype.summary}
                   </Text>
                 </View>
+
+                <View style={{ gap: 4 }}>
+                  <Text style={{ fontFamily: Q.font.sansRegular, fontSize: 12, color: Q.color.mute }}>
+                    {tdee.ready
+                      ? `Adaptive maintenance · ${tdee.maintenanceKcal.toLocaleString()} kcal/day`
+                      : `Adaptive maintenance calibrating · ${tdee.loggedDays}/10 food days, ${tdee.weighIns}/6 weigh-ins`}
+                  </Text>
+                  {!tdee.ready ? (
+                    <View style={{ height: 4, backgroundColor: Q.color.line, borderRadius: 2 }}>
+                      <View
+                        style={{
+                          height: 4,
+                          width: `${Math.min(100, Math.round((tdee.loggedDays / 10) * 60 + (tdee.weighIns / 6) * 40))}%`,
+                          backgroundColor: Q.accent.sage,
+                          borderRadius: 2,
+                        }}
+                      />
+                    </View>
+                  ) : null}
+                </View>
+
+                {wdVals.length >= 2 && weVals.length >= 1 ? (
+                  <View style={{ gap: 4 }}>
+                    <Text style={{ fontFamily: Q.font.sansRegular, fontSize: 12, color: Q.color.mute }}>
+                      {`Weekday vs weekend intake (${wdAvg} kcal · ${weAvg} kcal)`}
+                    </Text>
+                    <View style={{ height: 4, backgroundColor: Q.color.line, borderRadius: 2 }}>
+                      <View style={{ height: 4, width: `${Math.round((wdAvg / maxCal) * 100)}%`, backgroundColor: Q.accent.sage, borderRadius: 2, opacity: 0.6 }} />
+                    </View>
+                    <View style={{ height: 4, backgroundColor: Q.color.line, borderRadius: 2 }}>
+                      <View style={{ height: 4, width: `${Math.round((weAvg / maxCal) * 100)}%`, backgroundColor: Q.accent.sage, borderRadius: 2 }} />
+                    </View>
+                  </View>
+                ) : null}
 
                 {hasSleepPair ? (
                   <View style={{ gap: 4 }}>
@@ -579,6 +664,39 @@ export default function CompassScreen() {
                     <View style={{ height: 4, backgroundColor: Q.color.line, borderRadius: 2 }}>
                       <View style={{ height: 4, width: `${Math.round((highWAvg / maxW) * 100)}%`, backgroundColor: Q.accent.cyan, borderRadius: 2 }} />
                     </View>
+                  </View>
+                ) : null}
+
+                {pinnedNotes.length > 0 ? (
+                  <View style={{ gap: 6, paddingTop: 6, borderTopWidth: 1, borderTopColor: Q.color.line }}>
+                    <Text style={{ fontFamily: Q.font.sansRegular, fontSize: 12, color: Q.accent.brass }}>
+                      Pinned thoughts from Journal
+                    </Text>
+                    {pinnedNotes.slice(0, 3).map((note) => (
+                      <Text
+                        key={note.id}
+                        style={{ fontFamily: Q.font.sansRegular, fontSize: 13, color: Q.color.ink, lineHeight: 19 }}
+                        numberOfLines={2}
+                      >
+                        {`${note.timestamp.slice(0, 10)} · ${note.text}`}
+                      </Text>
+                    ))}
+                  </View>
+                ) : null}
+
+                {changeEvents.length > 0 ? (
+                  <View style={{ gap: 4, paddingTop: 6, borderTopWidth: 1, borderTopColor: Q.color.line }}>
+                    <Text style={{ fontFamily: Q.font.sansRegular, fontSize: 12, color: Q.color.mute }}>
+                      Recent timestamped changes
+                    </Text>
+                    {changeEvents.map((ev) => (
+                      <Text
+                        key={ev.id}
+                        style={{ fontFamily: Q.font.sansRegular, fontSize: 12, color: Q.color.mute }}
+                      >
+                        {`${ev.timestamp.slice(0, 10)} · ${ev.type.replace(/\./g, " ")}`}
+                      </Text>
+                    ))}
                   </View>
                 ) : null}
               </View>

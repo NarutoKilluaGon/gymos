@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { X } from "lucide-react-native";
+import { GuidesBrowser } from "@/components/guides/guides-browser";
 
 import { ChangeLogSheet } from "@/components/nutrition/more-sheets";
 import { PhaseBlockCard } from "@/components/ds/phase-block-card";
@@ -268,8 +270,79 @@ function MeForm({
     onChangeSettings(patch, changes.join(", "));
   }
 
+  const [guidesOpen, setGuidesOpen] = useState(false);
   return (
     <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Open nutrition guides"
+        onPress={() => setGuidesOpen(true)}
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          paddingVertical: 12,
+          paddingHorizontal: 14,
+          borderRadius: 14,
+          borderWidth: 1,
+          borderColor: Q.color.line,
+          backgroundColor: Q.color.surface,
+          marginBottom: 10,
+        }}
+      >
+        <Text style={{ fontFamily: Q.font.sansMedium, fontSize: 14, color: Q.color.ink }}>
+          Nutrition & tracking guides
+        </Text>
+        <Text style={{ fontFamily: Q.font.sansMedium, fontSize: 13, color: Q.accent.sage }}>
+          Read ›
+        </Text>
+      </Pressable>
+
+      <Modal
+        visible={guidesOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setGuidesOpen(false)}
+      >
+        <View style={{ flex: 1, justifyContent: "flex-end" }}>
+          <Pressable
+            style={{ ...StyleSheet.absoluteFill, backgroundColor: Q.color.scrim }}
+            onPress={() => setGuidesOpen(false)}
+          />
+          <View
+            style={{
+              maxHeight: "90%",
+              backgroundColor: Q.color.bg,
+              borderTopLeftRadius: 22,
+              borderTopRightRadius: 22,
+              padding: 20,
+            }}
+          >
+            <View
+              style={{
+                flexDirection: "row",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: 12,
+              }}
+            >
+              <Text style={{ fontFamily: Q.font.displaySemiBold, fontSize: 20, color: Q.color.ink }}>
+                Nutrition guides
+              </Text>
+              <Pressable onPress={() => setGuidesOpen(false)} hitSlop={10}>
+                <X size={20} color={Q.color.ink} />
+              </Pressable>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <GuidesBrowser
+                initialCategory="nutrition"
+                onNavigate={() => setGuidesOpen(false)}
+              />
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
       <PhaseBlockCard
         domain="nourish"
         accentColor={Q.accent.sage}

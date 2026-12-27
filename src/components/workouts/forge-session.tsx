@@ -447,6 +447,14 @@ export function ForgeSession({
                 isLinkedBelow={linkedBelow}
                 highlightedSetIndices={highlightedSetIndices}
                 pinnedCue={pinnedCues[exercise.exerciseId]}
+                canMoveUp={index > 0}
+                canMoveDown={index < session.exercises.length - 1}
+                onMoveUp={() =>
+                  update((current) => moveExerciseUp(current, index, new Date()))
+                }
+                onMoveDown={() =>
+                  update((current) => moveExerciseUp(current, index + 1, new Date()))
+                }
                 progressionSuggestion={progression}
                 onApplyProgression={(newWeight) => {
                   update((current) => {

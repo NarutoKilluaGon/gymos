@@ -1,12 +1,13 @@
 import { appendEvent } from "@/storage/events";
 import {
+  getAllDailyActivities,
   getDailyActivity,
   readDailyActivityUnlocked,
   withDailyLock,
   writeDailyActivityUnlocked,
 } from "@/storage/daily";
 import type { WaterEntry } from "@/types/gymos";
-import { getTodayKey } from "@/utils/date";
+import { addDaysToKey, getTodayKey } from "@/utils/date";
 import { createId } from "@/utils/id";
 
 export async function addWater(
@@ -60,16 +61,21 @@ export async function getTodayWater(): Promise<number> {
  * Returns the removed entry, or null if nothing was logged today.
  */
 export async function removeLastWaterToday(): Promise<WaterEntry | null> {
-  return withDailyLock(async () => {
+  const removed = await withDailyLock(async () => {
     const activity = await readDailyActivityUnlocked(getTodayKey());
     if (!Array.isArray(activity.water) || activity.water.length === 0) {
       return null;
     }
 
-    const removed = activity.water.pop() ?? null;
+    const popped = activity.water.pop() ?? null;
     await writeDailyActivityUnlocked(activity);
-    return removed;
+    return popped;
   });
+
+  if (removed) {
+    await appendEvent("water.removed", { amountMl: removed.amountMl });
+  }
+  return removed;
 }
 
 /** Remove a specific water entry by id from a given day key. */
@@ -77,20 +83,43 @@ export async function removeWaterEntry(
   dayKey: string,
   entryId: string,
 ): Promise<boolean> {
-  return withDailyLock(async () => {
+  const removed = await withDailyLock(async () => {
     const activity = await readDailyActivityUnlocked(dayKey);
-    if (!Array.isArray(activity.water)) return false;
+    if (!Array.isArray(activity.water)) return null;
 
-    const before = activity.water.length;
+    const found = activity.water.find((e) => e.id === entryId) ?? null;
+    if (!found) return null;
+
     activity.water = activity.water.filter((e) => e.id !== entryId);
-    if (activity.water.length === before) return false;
-
     await writeDailyActivityUnlocked(activity);
-    return true;
+    return found;
   });
+
+  if (removed) {
+    await appendEvent("water.removed", { amountMl: removed.amountMl });
+    return true;
+  }
+  return false;
 }
 
 export async function getTodayWaterEntries(): Promise<WaterEntry[]> {
   const activity = await getDailyActivity(getTodayKey());
   return Array.isArray(activity.water) ? [...activity.water] : [];
+}
+
+/** Daily hydration totals (ml) for the trailing `days` window ending today. */
+export async function getWaterHistoryTotals(
+  days = 7,
+): Promise<{ dateKey: string; totalMl: number }[]> {
+  const all = await getAllDailyActivities();
+  const today = getTodayKey();
+  const out: { dateKey: string; totalMl: number }[] = [];
+
+  for (let i = days - 1; i >= 0; i--) {
+    const key = addDaysToKey(today, -i);
+    const list = Array.isArray(all[key]?.water) ? all[key]!.water : [];
+    const totalMl = list.reduce((sum, entry) => sum + (entry.amountMl ?? 0), 0);
+    out.push({ dateKey: key, totalMl });
+  }
+  return out;
 }

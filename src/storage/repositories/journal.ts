@@ -57,6 +57,7 @@ export async function updateJournalEntry(
   journalId: string,
   text: string,
 ): Promise<void> {
+  let changed = false;
   await withDailyLock(async () => {
     const data = await readAllDailyActivitiesUnlocked();
 
@@ -69,9 +70,90 @@ export async function updateJournalEntry(
         i === idx ? { ...item, text } : item,
       );
       await writeDailyActivityUnlocked(activity);
+      changed = true;
       return;
     }
   });
+
+  if (changed) {
+    await appendEvent("journal.updated", {
+      journalId,
+      textLength: text.length,
+    });
+  }
+}
+
+export async function togglePinJournalEntry(
+  journalId: string,
+): Promise<boolean | null> {
+  let nextPinned: boolean | null = null;
+  await withDailyLock(async () => {
+    const data = await readAllDailyActivitiesUnlocked();
+
+    for (const activity of Object.values(data)) {
+      if (!Array.isArray(activity.journal)) continue;
+      const found = activity.journal.find((item) => item.id === journalId);
+      if (!found) continue;
+
+      nextPinned = !found.pinned;
+      activity.journal = activity.journal.map((item) =>
+        item.id === journalId ? { ...item, pinned: nextPinned! } : item,
+      );
+      await writeDailyActivityUnlocked(activity);
+      return;
+    }
+  });
+
+  if (nextPinned !== null) {
+    await appendEvent("journal.pinned", {
+      journalId,
+      pinned: nextPinned,
+    });
+  }
+  return nextPinned;
+}
+
+/** Persist Notion-style manual order for personal notes within one day. */
+export async function reorderDayJournalEntries(
+  dateKey: string,
+  orderedIds: readonly string[],
+): Promise<void> {
+  await withDailyLock(async () => {
+    const activity = await readDailyActivityUnlocked(dateKey);
+    if (!Array.isArray(activity.journal) || activity.journal.length < 2) return;
+
+    const orderMap = new Map(orderedIds.map((id, idx) => [id, idx]));
+    activity.journal = activity.journal.map((entry) => ({
+      ...entry,
+      order: orderMap.get(entry.id) ?? entry.order ?? 999,
+    }));
+    await writeDailyActivityUnlocked(activity);
+  });
+}
+
+export async function getPinnedJournalEntries(): Promise<JournalEntry[]> {
+  const all = await getAllJournalEntries();
+  return all.filter((entry) => Boolean(entry.pinned));
+}
+
+export function formatJournalMarkdown(
+  title: string,
+  entries: readonly JournalEntry[],
+): string {
+  const lines = [`# ${title}`, ""];
+  for (const entry of entries) {
+    const d = new Date(entry.timestamp);
+    const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    const meta = [
+      time,
+      entry.mood ? `Mood: ${entry.mood}` : "",
+      entry.pinned ? "Pinned" : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    lines.push(`- **${meta}** — ${entry.text}`);
+  }
+  return lines.join("\n");
 }
 
 export async function deleteJournalEntry(

@@ -47,7 +47,12 @@ export type EventType =
   | "module.toggled"
   | "phase.created"
   | "phase.ended"
-  | "readiness.logged";
+  | "readiness.logged"
+  | "water.removed"
+  | "meal.feel.logged"
+  | "journal.updated"
+  | "journal.pinned"
+  | "photo.updated";
 
 /**
  * Typed payload for each event variant.
@@ -232,6 +237,28 @@ export type EventPayload = {
     date: string;
     level: "low" | "steady" | "charged";
     tag?: string;
+  };
+  "water.removed": {
+    amountMl: number;
+  };
+  "meal.feel.logged": {
+    date: string;
+    key: string;
+    value: number | null;
+  };
+  "journal.updated": {
+    journalId: ID;
+    textLength: number;
+  };
+  "journal.pinned": {
+    journalId: ID;
+    pinned: boolean;
+  };
+  "photo.updated": {
+    photoId: ID;
+    kind?: string;
+    pose?: string;
+    note?: string;
   };
 };
 

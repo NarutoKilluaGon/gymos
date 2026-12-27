@@ -7,6 +7,8 @@ export type TimelineItem =
       timestamp: Timestamp;
       text: string;
       mood?: "great" | "good" | "okay" | "tired" | "rough";
+      pinned?: boolean;
+      order?: number;
     }
   | {
       kind: "workout";

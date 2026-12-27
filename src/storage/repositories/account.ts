@@ -1,3 +1,4 @@
+import { appendEvent } from "@/storage/events";
 import { getStorage, setStorage } from "@/storage/storage";
 import { dateKeyFromTimestamp, getTodayKey } from "@/utils/date";
 
@@ -57,6 +58,17 @@ export async function updateAccountMeta(
     },
   };
   await setStorage(ACCOUNT_KEY, next);
+  if (
+    patch.stepBaselineBand !== undefined &&
+    patch.stepBaselineBand !== current.stepBaselineBand
+  ) {
+    await appendEvent("target.changed", {
+      module: "move",
+      key: "stepBaselineBand",
+      from: current.stepBaselineBand ?? null,
+      to: patch.stepBaselineBand,
+    });
+  }
   return next;
 }
 
