@@ -31,6 +31,8 @@ export const SummaryCard = memo(function SummaryCard({
           isOver && styles.kcalNumberOver,
         ]}
         numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.55}
       >
         {displayNumber}
       </Text>
@@ -60,7 +62,12 @@ export const SummaryCard = memo(function SummaryCard({
             key={m.name}
             style={[styles.macroCol, idx > 0 && styles.macroColDivider]}
           >
-            <Text style={styles.macroValue}>
+            <Text
+              style={styles.macroValue}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.62}
+            >
               {Math.round(m.eaten)}
               <Text style={styles.macroUnit}> g</Text>
             </Text>

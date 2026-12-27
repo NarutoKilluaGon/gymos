@@ -44,7 +44,7 @@ export function WeekStrip({
         const isPast = index < todayIndex;
 
         let dotBg: string = "transparent";
-        let dotBorder: string = Q.color.line; // Future default #2B2924
+        let dotBorder: string = Q.color.line; // Future default
 
         if (isCompleted) {
           dotBg = accentColor;
@@ -53,7 +53,7 @@ export function WeekStrip({
           dotBg = isCompleted ? accentColor : "transparent";
           dotBorder = accentColor;
         } else if (isPast) {
-          dotBorder = Q.color.lineStrong; // Past incomplete #3A3731
+          dotBorder = Q.color.lineStrong; // Past incomplete
         }
 
         const dayContent = (

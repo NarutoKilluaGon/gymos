@@ -35,7 +35,7 @@ export function ModulesProvider({ children }: { children: ReactNode }) {
       .then(setEnabledState)
       .catch((error) => {
         // Startup read — fall back to all-enabled rather than crashing.
-        console.error("Failed to load module preferences", error);
+        if (__DEV__) console.error("Failed to load module preferences", error);
       });
   }, []);
 
@@ -43,7 +43,7 @@ export function ModulesProvider({ children }: { children: ReactNode }) {
     setEnabledState((current) => ({ ...current, [id]: value }));
 
     setModuleEnabled(id, value).catch((error) => {
-      console.error(`Failed to persist module preference: ${id}`, error);
+      if (__DEV__) console.error(`Failed to persist module preference: ${id}`, error);
     });
   }, []);
 

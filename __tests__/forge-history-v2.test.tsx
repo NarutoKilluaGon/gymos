@@ -78,10 +78,17 @@ const pressText = (renderer: Renderer, text: string) => {
   });
 };
 
+beforeEach(() => {
+  // The fixtures belong to this week. Keep the test independent of the real date.
+  jest.useFakeTimers();
+  jest.setSystemTime(new Date(2026, 9, 8, 12));
+});
+
 afterEach(() => {
   act(() => mounted?.unmount());
   mounted = undefined;
   (showUndoToast as jest.Mock).mockClear();
+  jest.useRealTimers();
 });
 
 describe("Forge History v2 (Part 9)", () => {
@@ -187,12 +194,19 @@ describe("Forge History v2 (Part 9)", () => {
     });
     expect(onOpen).toHaveBeenCalledWith(session1);
 
-    // Delete workout button
+    // Delete workout button now opens confirmation sheet first
     const deleteBtn = findByLabel(renderer, "Delete Push Power");
     expect(deleteBtn).toBeDefined();
 
     await act(async () => {
       (deleteBtn.props.onPress as () => void)();
+    });
+
+    const confirmBtn = findByLabel(renderer, "Delete workout");
+    expect(confirmBtn).toBeDefined();
+
+    await act(async () => {
+      (confirmBtn.props.onPress as () => void)();
     });
 
     expect(onDelete).toHaveBeenCalledWith("s1");

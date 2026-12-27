@@ -37,6 +37,20 @@ function exerciseName(exerciseId: string): string {
   );
 }
 
+function formatPrValue(record: PersonalRecord): string {
+  const isBw =
+    EXERCISES.find((exercise) => exercise.id === record.exerciseId)
+      ?.equipment === "bodyweight";
+
+  if (isBw) {
+    if (record.weight === 0) return `BW × ${record.reps}`;
+    const sign = record.weight > 0 ? "+" : "−";
+    return `BW ${sign}${Math.abs(record.weight)} ${record.unit} × ${record.reps}`;
+  }
+
+  return `${record.weight} ${record.unit} × ${record.reps}`;
+}
+
 type PersonalRecordsSheetProps = {
   onClose: () => void;
 };
@@ -129,7 +143,7 @@ export function PersonalRecordsSheet({
               </View>
 
               <Text style={styles.rowValue}>
-                {record.weight} {record.unit} × {record.reps}
+                {formatPrValue(record)}
               </Text>
             </View>
           ))

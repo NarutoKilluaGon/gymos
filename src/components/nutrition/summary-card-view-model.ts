@@ -1,5 +1,12 @@
 import { N } from "@/constants/nourish-theme";
 
+/**
+ * Macro row ViewModel.
+ *
+ * Protein is sage; carbs and fat are sage at two reduced opacities so the
+ * row stays legible while they no longer disappear into the background.
+ * The calorie ring stays sage, and it still turns red only when over budget.
+ */
 export type MacroItemViewModel = {
   name: "Protein" | "Carbs" | "Fat";
   color: string;

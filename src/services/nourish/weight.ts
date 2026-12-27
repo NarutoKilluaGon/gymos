@@ -1,5 +1,6 @@
 import type { Measurement } from "@/types/gymos";
-import { daysBetweenKeys, dateKeyFromTimestamp } from "@/utils/date";
+import { isMeasurementDate, measurementDateKey } from "@/services/measurement-values";
+import { daysBetweenKeys } from "@/utils/date";
 
 const KG_PER_LB = 0.45359237;
 
@@ -39,7 +40,7 @@ export function weightPoints(
     if (measurement.type !== "weight") continue;
     if (!Number.isFinite(measurement.value) || measurement.value <= 0) continue;
 
-    const key = dateKeyFromTimestamp(measurement.timestamp);
+    const key = measurementDateKey(measurement);
 
     if (!key) continue;
 
@@ -71,40 +72,36 @@ export function weightChange(
   return { deltaKg: last.kg - first.kg, sinceKey: first.key };
 }
 
-/** kg/week across the points, or null unless they span at least 6 days. */
-export function weeklySlope(points: readonly WeightPoint[]): number | null {
-  const first = points[0];
-  const last = points[points.length - 1];
-
-  if (!first || !last || points.length < 2) return null;
-
-  const days = daysBetweenKeys(first.key, last.key);
-
-  if (days < 6) return null;
-
-  return ((last.kg - first.kg) / days) * 7;
-}
-
-/** ~7700 kcal per kg of body weight, spread over 7 days. */
-const KCAL_PER_KG_PER_WEEK_PER_DAY = 1100;
-const ADAPT_DEADBAND_KG_PER_WEEK = 0.15;
-const ADAPT_STEP_KCAL = 50;
-
 /**
- * Daily-calorie change that would move the observed weekly trend toward
- * the goal, in 50 kcal steps; 0 when already within 0.15 kg/week.
+ * Descriptive trend, not a calorie prescription. Use the median of pairwise
+ * slopes so one unusual reading does not control the result.
+ * Product evidence gate: 6 distinct days spanning 14 calendar days, within
+ * the last 28 days, with a reading in the last 7 days. Not a clinical threshold.
  */
-export function suggestCalorieAdjustment(
-  goalKgPerWeek: number,
-  observedKgPerWeek: number,
-): number {
-  const difference = goalKgPerWeek - observedKgPerWeek;
+export function weeklySlope(
+  points: readonly WeightPoint[],
+  todayKey: string,
+): number | null {
+  if (!isMeasurementDate(todayKey)) return null;
+  const byDay = new Map<string, WeightPoint>();
+  for (const point of points) {
+    if (!isMeasurementDate(point.key) || !Number.isFinite(point.kg) || point.kg <= 0) continue;
+    const age = daysBetweenKeys(point.key, todayKey);
+    if (age >= 0 && age < 28) byDay.set(point.key, point);
+  }
+  const recent = [...byDay.values()].sort((a, b) => a.key.localeCompare(b.key));
+  if (recent.length < 6) return null;
+  const first = recent[0]!;
+  const last = recent[recent.length - 1]!;
+  if (daysBetweenKeys(first.key, last.key) < 13 || daysBetweenKeys(last.key, todayKey) >= 7) return null;
 
-  if (Math.abs(difference) <= ADAPT_DEADBAND_KG_PER_WEEK) return 0;
-
-  return (
-    Math.round(
-      (difference * KCAL_PER_KG_PER_WEEK_PER_DAY) / ADAPT_STEP_KCAL,
-    ) * ADAPT_STEP_KCAL
-  );
+  const slopes: number[] = [];
+  for (let i = 0; i < recent.length; i++) {
+    for (let j = i + 1; j < recent.length; j++) {
+      slopes.push(((recent[j]!.kg - recent[i]!.kg) / daysBetweenKeys(recent[i]!.key, recent[j]!.key)) * 7);
+    }
+  }
+  slopes.sort((a, b) => a - b);
+  const mid = Math.floor(slopes.length / 2);
+  return slopes.length % 2 ? slopes[mid]! : (slopes[mid - 1]! + slopes[mid]!) / 2;
 }

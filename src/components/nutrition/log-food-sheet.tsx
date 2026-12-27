@@ -1,6 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
+import { RecentFoods } from "@/components/nutrition/recent-foods";
+import { recentFoods, recentFoodToDraft } from "@/services/nourish/recent-foods";
+import { getAllMeals } from "@/storage/repositories/meals";
+import { useTodayKey } from "@/hooks/use-today-key";
 import { ManualSheet, ReviewSheet } from "@/components/nutrition/log-sheets";
 import { Button, Field, Pill, Sheet } from "@/components/nutrition/nourish-ui";
 import { N } from "@/constants/nourish-theme";
@@ -10,7 +14,7 @@ import {
   getSavedFoods,
   type SavedFood,
 } from "@/storage/repositories/saved-foods";
-import type { MealSlot } from "@/types/gymos";
+import type { Meal, MealSlot } from "@/types/gymos";
 import { getTodayKey } from "@/utils/date";
 import { showToast } from "@/utils/toast";
 
@@ -30,6 +34,9 @@ export function LogFoodSheet({
   onClose: () => void;
   onLogged?: () => void;
 }) {
+  const todayKey = useTodayKey();
+  const [meals, setMeals] = useState<Meal[]>([]);
+  const recent = useMemo(() => recentFoods(meals, todayKey), [meals, todayKey]);
   const [text, setText] = useState("");
   const [saved, setSaved] = useState<SavedFood[]>([]);
 
@@ -37,6 +44,10 @@ export function LogFoodSheet({
     if (!visible) return;
 
     let cancelled = false;
+
+    getAllMeals()
+      .then((entries) => { if (!cancelled) setMeals(entries); })
+      .catch(() => { if (!cancelled) setMeals([]); });
 
     getSavedFoods()
       .then((foods) => {
@@ -50,7 +61,8 @@ export function LogFoodSheet({
   }, [visible]);
 
   const logger = useFoodLogger({
-    dayKey: getTodayKey(),
+    dayKey: todayKey,
+    resolveDay: getTodayKey,
     saved,
     filled: NO_SLOTS,
     save: async (args) => {
@@ -93,11 +105,15 @@ export function LogFoodSheet({
           </>
         }
       >
+        {text.trim() === "" && (
+          <RecentFoods foods={recent} disabled={logger.busy} onSelect={(food) =>
+            logger.openReview([recentFoodToDraft(food)], { notice: "From your previous log. Check the portion before saving." })
+          } />
+        )}
         <Field
           value={text}
           onChangeText={setText}
           placeholder="2 rotis, dal, paneer bhurji"
-          autoFocus
           returnKeyType="done"
           onSubmitEditing={() => void logger.submit(text)}
         />

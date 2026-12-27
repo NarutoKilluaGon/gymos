@@ -23,12 +23,36 @@ export type EventType =
   | "meal.deleted"
   | "sleep.started"
   | "sleep.ended"
+  | "sleep.edited"
   | "sleep.deleted"
   | "measurement.logged"
   | "measurement.deleted"
   | "journal.logged"
   | "weight.logged"
-  | "northstar.changed";
+  | "northstar.changed"
+  | "supplement.taken"
+  | "supplement.skipped"
+  | "supplement.created"
+  | "supplement.resumed"
+  | "supplement.archived"
+  | "plan.created"
+  | "plan.activated"
+  | "plan.archived"
+  | "plan.day.edited"
+  | "deload.toggled"
+  | "target.changed"
+  | "steps.recorded"
+  | "photo.added"
+  | "photo.deleted"
+  | "module.toggled"
+  | "phase.created"
+  | "phase.ended"
+  | "readiness.logged"
+  | "water.removed"
+  | "meal.feel.logged"
+  | "journal.updated"
+  | "journal.pinned"
+  | "photo.updated";
 
 /**
  * Typed payload for each event variant.
@@ -108,6 +132,7 @@ export type EventPayload = {
   "meal.deleted": { mealId: ID };
   "sleep.started": { sleepId: ID; startedAt: Timestamp };
   "sleep.ended": { sleepId: ID; durationMs: number };
+  "sleep.edited": { sleepId: ID; durationMs: number };
   "sleep.deleted": { sleepId: ID };
   "measurement.logged": {
     measurementId: ID;
@@ -125,6 +150,115 @@ export type EventPayload = {
   "northstar.changed": {
     previousTitle?: string;
     newTitle: string;
+  };
+  "supplement.taken": {
+    supplementId: ID;
+    name: string;
+    date: string;
+    dosage?: string;
+  };
+  "supplement.skipped": {
+    supplementId: ID;
+    name: string;
+    date: string;
+  };
+  "supplement.created": {
+    supplementId: ID;
+    name: string;
+    dosage?: string;
+    timing?: string;
+  };
+  "supplement.resumed": {
+    supplementId: ID;
+    name: string;
+  };
+  "supplement.archived": {
+    supplementId: ID;
+    name: string;
+  };
+  "plan.created": {
+    planId: ID;
+    name: string;
+    dayCount: number;
+  };
+  "plan.activated": {
+    planId: ID;
+    name: string;
+  };
+  "plan.archived": {
+    planId: ID;
+    name: string;
+  };
+  "plan.day.edited": {
+    planId: ID;
+    dayId: ID;
+    name: string;
+  };
+  "deload.toggled": {
+    active: boolean;
+    previousWeightReductionPct?: number;
+  };
+  "target.changed": {
+    module: "forge" | "nourish" | "body" | "habits" | "move" | "sleep";
+    key: string;
+    from: any;
+    to: any;
+  };
+  "steps.recorded": {
+    date: string;
+    count: number;
+    source: "pedometer" | "manual";
+  };
+  "photo.added": {
+    photoId: ID;
+    date: string;
+    kind?: string;
+  };
+  "photo.deleted": {
+    photoId: ID;
+  };
+  "module.toggled": {
+    moduleId: string;
+    enabled: boolean;
+  };
+  "phase.created": {
+    phaseId: ID;
+    domain: "forge" | "nourish";
+    title: string;
+    startDate: string;
+    endDate: string;
+  };
+  "phase.ended": {
+    phaseId: ID;
+    domain: "forge" | "nourish";
+    status: "completed" | "endedEarly";
+  };
+  "readiness.logged": {
+    date: string;
+    level: "low" | "steady" | "charged";
+    tag?: string;
+  };
+  "water.removed": {
+    amountMl: number;
+  };
+  "meal.feel.logged": {
+    date: string;
+    key: string;
+    value: number | null;
+  };
+  "journal.updated": {
+    journalId: ID;
+    textLength: number;
+  };
+  "journal.pinned": {
+    journalId: ID;
+    pinned: boolean;
+  };
+  "photo.updated": {
+    photoId: ID;
+    kind?: string;
+    pose?: string;
+    note?: string;
   };
 };
 

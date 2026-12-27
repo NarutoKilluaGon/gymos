@@ -12,6 +12,7 @@ import { hapticLight, hapticMedium } from "@/utils/haptics";
 
 import { Font } from "@/constants/design";
 import { F } from "@/constants/forge-theme";
+import { Q } from "@/constants/quiet";
 import { NumberField } from "@/components/workouts/number-field";
 import { round1 } from "@/services/forge/load";
 import type { WorkoutSet } from "@/types/gymos";
@@ -90,6 +91,7 @@ export function SetRow({
               ? "Taken to failure"
               : "Tap to mark as warm-up"
         }
+        accessibilityHint="Long press to remove"
         onPress={() => {
           void hapticLight();
           onToggleWarmup();
@@ -108,7 +110,13 @@ export function SetRow({
             !set.warmup && effectiveFailure && styles.badgeFailureText,
           ]}
         >
-          {set.warmup ? "W" : effectiveFailure ? "F" : String(workSetNumber)}
+          {set.warmup
+            ? "W"
+            : effectiveFailure
+              ? "F"
+              : set.rir !== undefined
+                ? `R${set.rir}`
+                : String(workSetNumber)}
         </Text>
       </Pressable>
 
@@ -117,6 +125,7 @@ export function SetRow({
         <NumberField
           label={`Set ${setIndex + 1} weight`}
           decimal
+          max={unit === "lb" ? 1100 : 500}
           value={set.weight}
           placeholder={weightPlaceholder}
           onCommit={onWeightCommit}
@@ -127,6 +136,7 @@ export function SetRow({
       <View style={styles.inputWrap}>
         <NumberField
           label={`Set ${setIndex + 1} ${isTimed ? "seconds" : "reps"}`}
+          max={isTimed ? 3600 : 200}
           value={set.reps}
           placeholder={repsPlaceholder}
           onCommit={onRepsCommit}
@@ -226,11 +236,11 @@ const styles = StyleSheet.create({
   },
   badgeWarm: {
     borderColor: F.warm,
-    backgroundColor: "rgba(217, 164, 65, 0.15)",
+    backgroundColor: Q.color.warmGoldBg,
   },
   badgeFailure: {
     borderColor: F.bad,
-    backgroundColor: "rgba(209, 96, 74, 0.15)",
+    backgroundColor: Q.color.failureRedBg,
   },
   badgeText: {
     fontFamily: Font.sans,
@@ -275,10 +285,10 @@ const styles = StyleSheet.create({
     borderColor: F.acc,
   },
   rowHighlighted: {
-    backgroundColor: "rgba(217, 164, 65, 0.08)",
+    backgroundColor: Q.color.highlightGoldBg,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "rgba(217, 164, 65, 0.4)",
+    borderColor: Q.color.highlightGold,
     paddingHorizontal: 4,
   },
   checkHighlighted: {

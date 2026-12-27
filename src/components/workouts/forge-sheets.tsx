@@ -4,6 +4,7 @@ import {
   Animated,
   Easing,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -14,6 +15,7 @@ import {
   ArrowLeftRight,
   ArrowUp,
   Calendar,
+  Camera,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -41,7 +43,10 @@ import {
   Sheet,
 } from "@/components/workouts/forge-ui";
 import { F } from "@/constants/forge-theme";
-import { Q } from "@/constants/quiet";
+import { Q, alpha } from "@/constants/quiet";
+import * as ImagePicker from "expo-image-picker";
+import { addProgressPhoto, deleteProgressPhoto } from "@/storage/repositories/progress-photos";
+import { showToast } from "@/utils/toast";
 import { type MuscleGroup } from "@/data/exercises";
 import { MUSCLES_BY_GROUP } from "@/data/muscles";
 import {
@@ -58,7 +63,7 @@ import {
   type CalendarDaySummary,
   type MonthCell,
 } from "@/services/forge/calendar";
-import { dateFromKey } from "@/utils/date";
+import { dateFromKey, getTodayKey } from "@/utils/date";
 import { dayFor, PLAN_TEMPLATES } from "@/services/forge/plan";
 import { displayName, plural } from "@/utils/format";
 import type { CatalogExercise, LoadType, Plan } from "@/types/forge";
@@ -170,17 +175,34 @@ export function ExercisePickerSheet({
         autoCorrect={false}
         returnKeyType="search"
       />
-      <View style={s.wrap}>
-        <Pill label="All" active={!filterMuscle} onPress={() => setFilterMuscle(null)} />
-        {MUSCLE_ORDER.map((group) => (
-          <Pill
-            key={group}
-            label={group}
-            active={filterMuscle === group}
-            onPress={() => setFilterMuscle(filterMuscle === group ? null : group)}
-          />
-        ))}
-      </View>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={s.horizontalTabs}
+      >
+        <Pressable
+          onPress={() => setFilterMuscle(null)}
+          style={[s.textTab, !filterMuscle && s.textTabActive]}
+          accessibilityRole="button"
+          accessibilityState={{ selected: !filterMuscle }}
+        >
+          <Text style={[s.textTabText, !filterMuscle && s.textTabTextActive]}>All</Text>
+        </Pressable>
+        {MUSCLE_ORDER.map((group) => {
+          const active = filterMuscle === group;
+          return (
+            <Pressable
+              key={group}
+              onPress={() => setFilterMuscle(active ? null : group)}
+              style={[s.textTab, active && s.textTabActive]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+            >
+              <Text style={[s.textTabText, active && s.textTabTextActive]}>{group}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
 
       {shown.map((entry) => (
         <Pressable
@@ -330,12 +352,16 @@ export function NoteSheet({
   title,
   initial,
   onSave,
+  subtitle,
+  placeholder = "How did it feel?",
 }: {
   visible: boolean;
   onClose: () => void;
   title: string;
   initial: string;
   onSave: (note: string) => void;
+  subtitle?: string;
+  placeholder?: string;
 }) {
   const [value, setValue] = useState(initial);
 
@@ -354,8 +380,11 @@ export function NoteSheet({
         />
       }
     >
+      {subtitle ? (
+        <Text style={s.rowMeta}>{subtitle}</Text>
+      ) : null}
       <Field
-        placeholder="How did it feel?"
+        placeholder={placeholder}
         value={value}
         onChangeText={setValue}
         multiline
@@ -414,6 +443,9 @@ export function RepTargetSheet({
           />
         ))}
       </View>
+      <Text style={s.rowMeta}>
+        8+ means at least 8 reps with room to push further. AMRAP means as many reps as possible with clean form.
+      </Text>
     </Sheet>
   );
 }
@@ -438,7 +470,7 @@ export function PlatesSheet({
   return (
     <Sheet visible={visible} onClose={onClose} title="Plates">
       <Text style={s.big}>{`${round1(weight)} ${unit}`}</Text>
-      <Text style={s.rowMeta}>{`Bar ${bar} ${unit}`}</Text>
+      <Text style={s.rowMeta}>{`Bar ${bar} ${unit}. Plates listed below go on each side so both sides match.`}</Text>
 
       {result.belowBar ? (
         <Text style={s.empty}>Lighter than the empty bar.</Text>
@@ -469,38 +501,45 @@ export function FinishSheet({
   visible,
   onClose,
   open,
+  filledOpen = 0,
   onFinish,
 }: {
   visible: boolean;
   onClose: () => void;
   /** Sets not ticked off yet. */
   open: number;
+  /** Unticked sets that already have typed weight or reps. */
+  filledOpen?: number;
   onFinish: (mode: "keep" | "complete" | "drop") => void;
 }) {
   return (
     <Sheet visible={visible} onClose={onClose} title="Finish workout?">
       {open > 0 ? (
         <Text style={s.rowMeta}>
-          {`${open} set${open === 1 ? "" : "s"} not ticked. They won't count unless you mark them done.`}
+          {filledOpen > 0
+            ? `${filledOpen} unticked set${filledOpen === 1 ? " has" : "s have"} numbers typed in. Finishing saves filled sets and drops blank rows.`
+            : `${open} blank set${open === 1 ? "" : "s"} will be skipped when you finish.`}
         </Text>
       ) : (
-        <Text style={s.rowMeta}>Everything is ticked off.</Text>
+        <Text style={s.rowMeta}>Everything is ticked off and ready to save.</Text>
       )}
       <View style={s.actions}>
-        {open > 0 ? (
-          <>
-            <Button label="Mark all done and finish" onPress={() => onFinish("complete")} />
-            <Button kind="ghost" label="Drop unticked sets and finish" onPress={() => onFinish("drop")} />
-            <Button kind="ghost" label="Finish as is" onPress={() => onFinish("keep")} />
-          </>
-        ) : (
-          <Button label="Finish" onPress={() => onFinish("keep")} />
-        )}
+        <Button
+          label={open > 0 && filledOpen > 0 ? "Save filled sets & finish" : "Finish workout"}
+          onPress={() => onFinish(open > 0 ? "complete" : "keep")}
+        />
         <Button kind="ghost" label="Keep training" onPress={onClose} />
       </View>
     </Sheet>
   );
 }
+
+const WORKOUT_FEEL_OPTIONS: readonly { value: 1 | 2 | 3 | 4; label: string }[] = [
+  { value: 1, label: "Wrecked" },
+  { value: 2, label: "Tough" },
+  { value: 3, label: "Good" },
+  { value: 4, label: "Energized" },
+];
 
 export function SummarySheet({
   visible,
@@ -512,6 +551,10 @@ export function SummarySheet({
   names,
   trimmed,
   formatPr,
+  sessionId,
+  onPhotoAdded,
+  feel,
+  onSelectFeel,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -522,9 +565,22 @@ export function SummarySheet({
   names: Record<string, string>;
   trimmed: boolean;
   formatPr: (pr: SessionPr) => string;
+  sessionId?: string;
+  onPhotoAdded?: (photoUri: string) => void;
+  feel?: 1 | 2 | 3 | 4;
+  onSelectFeel?: (feel: 1 | 2 | 3 | 4) => void;
 }) {
   const trophyScale = useRef(new Animated.Value(1)).current;
   const isReduced = useRef(process.env.NODE_ENV === "test");
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [photoId, setPhotoId] = useState<string | null>(null);
+  const [feelExpanded, setFeelExpanded] = useState(false);
+
+  const handleClose = () => {
+    setPhotoUri(null);
+    setPhotoId(null);
+    onClose();
+  };
 
   useEffect(() => {
     if (process.env.NODE_ENV === "test") return;
@@ -560,12 +616,52 @@ export function SummarySheet({
     ]).start();
   }, [visible, trophyScale]);
 
+  const handleAddPhoto = async () => {
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        showToast("Photo library access needed");
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsEditing: true,
+        quality: 0.8,
+      });
+      if (!result.canceled && result.assets?.[0]?.uri) {
+        const uri = result.assets[0].uri;
+        if (sessionId) {
+          const photo = await addProgressPhoto({
+            uri,
+            kind: "workout",
+            sessionId,
+            date: getTodayKey(),
+          });
+          setPhotoId(photo.id);
+        }
+        setPhotoUri(uri);
+        if (onPhotoAdded) onPhotoAdded(uri);
+        showToast("Photo attached", "success");
+      }
+    } catch {
+      showToast("Couldn't add photo");
+    }
+  };
+
+  const handleRemovePhoto = async () => {
+    if (photoId) {
+      await deleteProgressPhoto(photoId).catch(() => {});
+    }
+    setPhotoUri(null);
+    setPhotoId(null);
+  };
+
   return (
     <Sheet
       visible={visible}
-      onClose={onClose}
+      onClose={handleClose}
       title="Workout done"
-      footer={<Button label="Finish" onPress={onClose} />}
+      footer={<Button label="Finish" onPress={handleClose} />}
     >
       <View style={s.summaryStatsList}>
         <View style={s.summaryStatRow}>
@@ -592,6 +688,39 @@ export function SummarySheet({
           You were idle for a while, so the clock stopped shortly after your last set.
         </Text>
       ) : null}
+      {onSelectFeel ? (
+        <View style={{ marginTop: 14, gap: 8 }}>
+          <Label>How did this workout feel?</Label>
+          {feel && !feelExpanded ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Workout feel: ${WORKOUT_FEEL_OPTIONS.find((o) => o.value === feel)?.label ?? "Good"}. Tap to change`}
+              onPress={() => setFeelExpanded(true)}
+              style={{ alignSelf: "flex-start" }}
+            >
+              <Pill
+                label={`${WORKOUT_FEEL_OPTIONS.find((o) => o.value === feel)?.label ?? "Good"} · Change`}
+                active
+                onPress={() => setFeelExpanded(true)}
+              />
+            </Pressable>
+          ) : (
+            <View style={s.wrap}>
+              {WORKOUT_FEEL_OPTIONS.map((opt) => (
+                <Pill
+                  key={opt.value}
+                  label={opt.label}
+                  active={feel === opt.value}
+                  onPress={() => {
+                    onSelectFeel(opt.value);
+                    setFeelExpanded(false);
+                  }}
+                />
+              ))}
+            </View>
+          )}
+        </View>
+      ) : null}
       {prs.length > 0 ? (
         <View style={{ marginTop: 14 }}>
           <Text style={s.sectionTitle}>New records</Text>
@@ -605,6 +734,47 @@ export function SummarySheet({
           ))}
         </View>
       ) : null}
+      <View style={{ marginTop: 16, alignItems: "center" }}>
+        {photoUri ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <Text style={{ fontFamily: Q.font.sansMedium, fontSize: 13, color: Q.color.ink }}>
+              Photo added
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Remove photo"
+              onPress={handleRemovePhoto}
+              hitSlop={8}
+            >
+              <Text style={{ fontFamily: Q.font.sansRegular, fontSize: 13, color: Q.color.mute }}>
+                Remove
+              </Text>
+            </Pressable>
+          </View>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Add a photo"
+            onPress={handleAddPhoto}
+            hitSlop={10}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              paddingHorizontal: 16,
+              paddingVertical: 10,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: Q.color.lineStrong,
+            }}
+          >
+            <Camera size={16} color={Q.color.ink} />
+            <Text style={{ fontFamily: Q.font.sansMedium, fontSize: 13, color: Q.color.ink }}>
+              Add a photo
+            </Text>
+          </Pressable>
+        )}
+      </View>
     </Sheet>
   );
 }
@@ -802,6 +972,7 @@ export function ExerciseMenuSheet({
   canMoveUp,
   canMoveDown,
   onNote,
+  onPinnedCue,
   onSwap,
   onPlates,
   onTargetReps,
@@ -818,6 +989,7 @@ export function ExerciseMenuSheet({
   canMoveUp?: boolean;
   canMoveDown?: boolean;
   onNote: () => void;
+  onPinnedCue?: () => void;
   onSwap: () => void;
   onPlates?: () => void;
   onTargetReps?: () => void;
@@ -830,12 +1002,22 @@ export function ExerciseMenuSheet({
     <Sheet visible={visible} onClose={onClose} title={exerciseName}>
       <ListRow
         icon={<FileText size={18} color={F.mute} />}
-        title="Note"
+        title="Session note (today only)"
         onPress={() => {
           onClose();
           onNote();
         }}
       />
+      {onPinnedCue ? (
+        <ListRow
+          icon={<Pencil size={18} color={F.mute} />}
+          title="Pinned cue (every session)"
+          onPress={() => {
+            onClose();
+            onPinnedCue();
+          }}
+        />
+      ) : null}
       {onTargetReps ? (
         <ListRow
           icon={<Target size={18} color={F.mute} />}
@@ -913,6 +1095,8 @@ export function SetMenuSheet({
   setNumber,
   isWarmup,
   isFailure,
+  rir,
+  onSetRir,
   onToggleWarmup,
   onToggleFailure,
   onRemove,
@@ -922,6 +1106,8 @@ export function SetMenuSheet({
   setNumber: number;
   isWarmup?: boolean;
   isFailure?: boolean;
+  rir?: number;
+  onSetRir?: (rir: number | undefined) => void;
   onToggleWarmup: () => void;
   onToggleFailure: () => void;
   onRemove: () => void;
@@ -931,6 +1117,7 @@ export function SetMenuSheet({
       <ListRow
         icon={<Flame size={18} color={isFailure ? F.bad : F.mute} />}
         title={isFailure ? "Remove failure mark" : "Mark as to failure"}
+        subtitle="Zero reps left in the tank (RIR 0)"
         onPress={() => {
           onClose();
           onToggleFailure();
@@ -939,11 +1126,30 @@ export function SetMenuSheet({
       <ListRow
         icon={<Dumbbell size={18} color={isWarmup ? F.warm : F.mute} />}
         title={isWarmup ? "Make work set" : "Mark as warm-up"}
+        subtitle="Warm-ups don't count toward volume or PRs"
         onPress={() => {
           onClose();
           onToggleWarmup();
         }}
       />
+      {onSetRir ? (
+        <View style={{ paddingVertical: 10, gap: 8 }}>
+          <Label>Reps in reserve (RIR)</Label>
+          <View style={s.wrap}>
+            {[0, 1, 2, 3, 4].map((val) => (
+              <Pill
+                key={val}
+                label={val === 0 ? "0 (Fail)" : String(val)}
+                active={rir === val}
+                onPress={() => {
+                  onSetRir(rir === val ? undefined : val);
+                  onClose();
+                }}
+              />
+            ))}
+          </View>
+        </View>
+      ) : null}
       <ListRow
         icon={<Trash2 size={18} color={F.bad} />}
         title="Remove set"
@@ -965,6 +1171,7 @@ export function WorkoutMenuSheet({
   paused,
   onToggleClock,
   onNote,
+  onThought,
   onDelete,
 }: {
   visible: boolean;
@@ -972,6 +1179,7 @@ export function WorkoutMenuSheet({
   paused: boolean;
   onToggleClock: () => void;
   onNote: () => void;
+  onThought?: () => void;
   onDelete: () => void;
 }) {
   return (
@@ -984,6 +1192,16 @@ export function WorkoutMenuSheet({
           onNote();
         }}
       />
+      {onThought ? (
+        <ListRow
+          icon={<Pencil size={18} color={F.mute} />}
+          title="Log a thought (saves to Journal)"
+          onPress={() => {
+            onClose();
+            onThought();
+          }}
+        />
+      ) : null}
       <ListRow
         icon={paused ? <Play size={18} color={F.mute} /> : <Pause size={18} color={F.mute} />}
         title={paused ? "Resume clock" : "Pause clock"}
@@ -1588,6 +1806,29 @@ export function CalendarSheet({
 
 const s = StyleSheet.create({
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 },
+  horizontalTabs: {
+    paddingVertical: 4,
+    gap: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 12,
+  },
+  textTab: {
+    paddingVertical: 8,
+    borderBottomWidth: 2,
+    borderBottomColor: "transparent",
+  },
+  textTabActive: {
+    borderBottomColor: Q.color.ink,
+  },
+  textTabText: {
+    fontSize: 14,
+    color: Q.color.mute,
+  },
+  textTabTextActive: {
+    color: Q.color.ink,
+    fontWeight: "600",
+  },
   row: {
     flexDirection: "row",
     alignItems: "center",
@@ -1687,7 +1928,7 @@ const s = StyleSheet.create({
   },
   calCellFaded: { opacity: 0.3 },
   calCellToday: { borderWidth: 1, borderColor: F.acc },
-  calCellInspected: { backgroundColor: "rgba(217, 164, 65, 0.2)" },
+  calCellInspected: { backgroundColor: alpha(Q.accent.brass, 0.2) },
   calCellNum: { color: F.ink, fontSize: 13, fontWeight: "500" },
   calCellNumFaded: { color: F.dim },
   calCellNumToday: { color: F.acc, fontWeight: "700" },
@@ -1703,7 +1944,7 @@ const s = StyleSheet.create({
     width: 5,
     height: 5,
     borderRadius: 3,
-    backgroundColor: "#2DD4BF",
+    backgroundColor: Q.accent.cyan,
   },
   calInspectPanel: {
     marginTop: 16,

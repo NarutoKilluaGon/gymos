@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Trophy } from "lucide-react-native";
 
@@ -30,7 +30,8 @@ import {
   formatWeight,
   plural,
 } from "@/utils/format";
-import { showUndoToast } from "@/utils/toast";
+import { showToast, showUndoToast } from "@/utils/toast";
+import { evaluateBackdatePolicy, peekAccountMeta } from "@/storage/repositories/account";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -70,6 +71,19 @@ export function TodayView({
   const [cardioOpen, setCardioOpen] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [staleSheetOpen, setStaleSheetOpen] = useState(false);
+  const [accountCreatedKey, setAccountCreatedKey] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    let mounted = true;
+    void peekAccountMeta()
+      .then((meta) => {
+        if (mounted && meta?.createdDateKey) setAccountCreatedKey(meta.createdDateKey);
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const dateKey = picked ?? todayKey;
   const isToday = dateKey === todayKey;
@@ -118,6 +132,17 @@ export function TodayView({
   const start = (dayId: string | null, date?: string) => {
     const now = getTodayKey();
     const resolved = resolveDate(date);
+
+    if (resolved !== now && accountCreatedKey) {
+      const policy = evaluateBackdatePolicy(resolved, now, accountCreatedKey);
+      if (!policy.allowed) {
+        showToast(policy.reason ?? "This date cannot be logged.");
+        return;
+      }
+      if (!policy.countsForStreak && policy.reason) {
+        showToast(policy.reason);
+      }
+    }
 
     onStart({ dayId, date: resolved, backdated: resolved !== now });
   };
@@ -300,7 +325,11 @@ export function TodayView({
 
               <View style={{ marginTop: 24 }}>
                 <Button
-                  label={`Start ${displayName(planned.name)}`}
+                  label={
+                    isToday
+                      ? `Start ${displayName(planned.name)}`
+                      : `Log ${displayName(planned.name)}`
+                  }
                   onPress={() => start(planned.id)}
                 />
               </View>
@@ -347,7 +376,7 @@ export function TodayView({
           ) : (
             <View style={{ marginTop: 20 }}>
               <Button
-                label="Start workout"
+                label={isToday ? "Start workout" : "Log past workout"}
                 onPress={() => start(others[0]?.id ?? null)}
               />
               <Pressable

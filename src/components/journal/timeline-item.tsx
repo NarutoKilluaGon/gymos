@@ -29,12 +29,12 @@ const MEASUREMENT_LABELS: Record<string, string> = {
   thigh: "Thigh",
 };
 
-const MOOD_EMOJI: Record<string, string> = {
-  great: "😄",
-  good: "🙂",
-  okay: "😐",
-  tired: "😴",
-  rough: "😞",
+const MOOD_LABELS: Record<string, string> = {
+  great: "Great",
+  good: "Good",
+  okay: "Okay",
+  tired: "Tired",
+  rough: "Rough",
 };
 
 const CARDIO_LABELS: Record<string, string> = {
@@ -80,7 +80,7 @@ function getConfig(
       return {
         Icon: BookOpen,
         title: item.text,
-        caption: item.mood ? `Feeling ${MOOD_EMOJI[item.mood] ?? item.mood}` : "",
+        caption: item.mood ? `Mood: ${MOOD_LABELS[item.mood] ?? item.mood}` : "",
       };
 
     case "workout": {
@@ -178,6 +178,30 @@ function getConfig(
         caption,
       };
     }
+
+    case "steps":
+      return {
+        Icon: HeartPulse,
+        title: "Steps recorded",
+        caption: `${item.count.toLocaleString()} steps`,
+      };
+
+    case "phase":
+      return {
+        Icon: Target,
+        title:
+          item.action === "started"
+            ? `${item.domain === "forge" ? "Training" : "Nutrition"} block started`
+            : `${item.domain === "forge" ? "Training" : "Nutrition"} block ended`,
+        caption: item.title,
+      };
+
+    case "readiness":
+      return {
+        Icon: ListChecks,
+        title: `Readiness · ${item.level.charAt(0).toUpperCase()}${item.level.slice(1)}`,
+        caption: item.tag ? `Note: ${item.tag}` : "",
+      };
   }
 }
 

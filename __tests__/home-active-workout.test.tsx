@@ -33,6 +33,13 @@ jest.mock("@/hooks/use-weight-unit", () => ({
 }));
 
 const mockCard: { workout?: WorkoutSession; renders: number } = { renders: 0 };
+let mockForgeProgress: { value: number; target: number } | undefined;
+jest.mock("@/components/ds/module-row", () => ({
+  ModuleRow: (props: { title: string; progress?: { value: number; target: number } }) => {
+    if (props.title === "Forge") mockForgeProgress = props.progress;
+    return null;
+  },
+}));
 
 jest.mock("@/components/dashboard/workout-card", () => ({
   WorkoutCard: (props: { workout?: WorkoutSession }) => {
@@ -48,9 +55,11 @@ jest.mock("@/components/ui/fade-in", () => ({
 jest.mock("@/components/dashboard/daily-targets-card", () => ({ DailyTargetsCard: () => null }));
 jest.mock("@/components/dashboard/supplement-log-sheet", () => ({ SupplementLogSheet: () => null }));
 jest.mock("@/components/dashboard/greeting", () => ({ Greeting: () => null }));
-jest.mock("@/components/dashboard/north-star-card", () => ({ NorthStarCard: () => null }));
 jest.mock("@/components/dashboard/streak-card", () => ({ StreakCard: () => null }));
-jest.mock("@/components/dashboard/north-star-setup-card", () => ({ NorthStarSetupCard: () => null }));
+jest.mock("@/components/dashboard/north-star-setup-card", () => ({
+  NorthStarSetupCard: () => null,
+  NorthStarEditorSheet: () => null,
+}));
 jest.mock("@/components/fab/gym-fab", () => ({ GymFAB: () => null }));
 
 jest.mock("@/storage/repositories/journal", () => ({ addJournalEntry: jest.fn() }));
@@ -142,6 +151,19 @@ afterEach(async () => {
 });
 
 describe("Home's active workout is the global unfinished session", () => {
+  it.each([0, 1, 2])("shows %i completed working sets out of two, ignoring warm-ups", async (completed) => {
+    const workout = session("in-progress", today, `${today}T08:00:00.000Z`);
+    workout.exercises = [{
+      id: "exercise", exerciseId: "bench", name: "Bench", sets: [
+        { id: "warmup", reps: 10, weight: 20, completed: true, warmup: true },
+        { id: "one", reps: 8, weight: 50, completed: completed > 0 },
+        { id: "two", reps: 8, weight: 50, completed: completed > 1 },
+      ],
+    }];
+    await saveSession(workout);
+    mounted = await renderHome();
+    expect(mockForgeProgress).toMatchObject({ value: completed, target: 2 });
+  });
   it("finds an unfinished session from a previous (backdated) day", async () => {
     await saveSession(session("old", yesterday, `${yesterday}T10:00:00.000Z`));
 

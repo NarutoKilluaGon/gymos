@@ -1,3 +1,4 @@
+import { appendEvent } from "@/storage/events";
 import { getStorage, setStorage } from "@/storage/storage";
 
 export type ModuleId = "workouts" | "nutrition" | "progress";
@@ -25,4 +26,9 @@ export async function setModuleEnabled(
   const current = await getEnabledModules();
 
   await setStorage(MODULES_KEY, { ...current, [id]: enabled });
+
+  await appendEvent("module.toggled", {
+    moduleId: id,
+    enabled,
+  });
 }

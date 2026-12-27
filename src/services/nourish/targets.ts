@@ -30,6 +30,57 @@ export const DEFAULT_SETTINGS: NourishSettings = {
   changeLog: [],
 };
 
+export const MIN_CALORIE_TARGET = 1200;
+export const MAX_CALORIE_TARGET = 8000;
+
+/**
+ * Enforces safe floors and ceilings on daily calorie targets.
+ */
+export function clampCalories(kcal: number): {
+  kcal: number;
+  clamped: boolean;
+  message?: string;
+} {
+  if (kcal < MIN_CALORIE_TARGET) {
+    return {
+      kcal: MIN_CALORIE_TARGET,
+      clamped: true,
+      message: "Capped at 1,200 kcal for safety.",
+    };
+  }
+  if (kcal > MAX_CALORIE_TARGET) {
+    return {
+      kcal: MAX_CALORIE_TARGET,
+      clamped: true,
+      message: `Capped at ${MAX_CALORIE_TARGET.toLocaleString()} kcal for safety.`,
+    };
+  }
+  return { kcal, clamped: false };
+}
+
+/**
+ * Clamps weekly weight change to ±1% of body weight per week.
+ */
+export function clampWeeklyRate(
+  rateKg: number,
+  bodyWeightKg = 70,
+): {
+  rateKg: number;
+  clamped: boolean;
+  message?: string;
+} {
+  const maxRate = Math.max(0.2, Math.round(bodyWeightKg * 0.01 * 100) / 100);
+  if (Math.abs(rateKg) > maxRate) {
+    const clampedRate = Math.sign(rateKg) * maxRate;
+    return {
+      rateKg: Math.round(clampedRate * 100) / 100,
+      clamped: true,
+      message: `Capped at ±${maxRate} kg/week for safety (1% bodyweight).`,
+    };
+  }
+  return { rateKg, clamped: false };
+}
+
 function finitePositive(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value > 0
     ? value

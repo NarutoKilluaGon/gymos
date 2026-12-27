@@ -19,6 +19,7 @@ import { NOURISH } from "@/constants/design";
 import { ThemeProvider } from "@/contexts/theme-context";
 import { Screen } from "@/components/ds/screen";
 import { ScreenHeader } from "@/components/ds/screen-header";
+import { TabTourBanner } from "@/components/ds/tab-tour-banner";
 import { Q } from "@/constants/quiet";
 import { pingProxyHealth } from "@/services/meal-estimator";
 import { useNourish } from "@/hooks/use-nourish";
@@ -138,6 +139,9 @@ export function NourishApp({ requestedView }: { requestedView?: NourishViewId })
             context={nourishContext}
             onBack={view !== "today" ? () => changeView("today") : undefined}
           />
+          <View style={{ paddingHorizontal: 16 }}>
+            <TabTourBanner tab="nourish" accentColor={Q.accent.sage} />
+          </View>
 
           <View style={s.tabs}>
             <Seg
@@ -150,7 +154,7 @@ export function NourishApp({ requestedView }: { requestedView?: NourishViewId })
 
           {view === "today" ? <TodayView nourish={nourish} /> : null}
           {view === "insights" ? (
-            <InsightsView nourish={nourish} onChangeSettings={requestChange} />
+            <InsightsView nourish={nourish} />
           ) : null}
           {view === "kitchen" ? <KitchenView nourish={nourish} /> : null}
           {view === "me" ? (

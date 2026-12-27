@@ -38,6 +38,7 @@ import type { DraftItem, DraftSource } from "@/types/nourish";
  *  portion; the user's own saved numbers are what they confirmed before;
  *  AI and typical-value guesses are estimates. */
 const CONFIDENCE: Record<DraftSource, number> = {
+  recent: 0, // Reused entries supply their original confidence directly.
   saved: 0.9,
   catalog: 0.85,
   ai: 0.6,

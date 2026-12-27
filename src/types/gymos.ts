@@ -33,6 +33,8 @@ export type WorkoutSet = {
   warmup?: boolean;
   /** Whether this set was taken to muscular failure. */
   toFailure?: boolean;
+  /** Optional Reps in Reserve (0 = failure, 1 = 1 rep left in tank, etc.). */
+  rir?: number;
 };
 
 export type CardioActivity =
@@ -131,6 +133,8 @@ export type WorkoutSession = {
   /** Last time anything was edited; drives idle-time trimming. */
   lastActivityAt?: Timestamp;
   prs?: SessionPr[];
+  /** Optional post-workout feel rating: 1=Wrecked, 2=Tough, 3=Good, 4=Energized. */
+  feel?: 1 | 2 | 3 | 4;
 };
 
 export type RoutineExercise = {
@@ -331,7 +335,13 @@ export type SleepSession = {
   id: ID;
   startedAt: Timestamp;
   endedAt?: Timestamp;
+  /** Optional self-report, 1 (poor) to 5 (great). Never inferred. */
+  quality?: 1 | 2 | 3 | 4 | 5;
+  /** Optional: did you wake feeling rested? */
+  rested?: boolean;
 };
+
+export type MeasurementSide = "left" | "right" | "bilateral";
 
 export type Measurement = {
   id: ID;
@@ -339,6 +349,9 @@ export type Measurement = {
   value: number;
   unit: MeasurementUnit;
   timestamp: Timestamp;
+  /** Local day measured. timestamp remains the entry's creation time. */
+  date?: string;
+  side?: MeasurementSide;
 };
 
 export type JournalEntry = {
@@ -346,6 +359,10 @@ export type JournalEntry = {
   text: string;
   mood?: "great" | "good" | "okay" | "tired" | "rough";
   timestamp: Timestamp;
+  /** Pinned thoughts surface inside Compass for long-term context. */
+  pinned?: boolean;
+  /** Manual display order within a day for Notion-style note reordering. */
+  order?: number;
 };
 
 export type GoalType =
@@ -355,6 +372,18 @@ export type GoalType =
   | "maintainWeight"
   | "improveEndurance";
 
+export type StructuredNorthStarMetric = {
+  kind: "measurement" | "lift" | "custom";
+  key: string;
+  targetValue: number;
+  unit: string;
+};
+
+/** Which way the goal moves a measurement. "maintain" holds a band.
+ *  Absent on goals saved before this field existed — readers fall back to
+ *  `goalType === "loseWeight" ? "down" : "up"`. */
+export type GoalDirection = "down" | "up" | "maintain";
+
 export type NorthStar = {
   title: string;
   why: string;
@@ -363,6 +392,12 @@ export type NorthStar = {
   metric?: MeasurementType;
   targetValue?: number;
   unit?: MeasurementUnit;
+  structuredMetric?: StructuredNorthStarMetric;
+  /** The reading the goal started from, captured when it was saved. Progress
+   *  is measured from here, so a goal set mid-journey does not read as 0 %. */
+  baseline?: number;
+  /** Direction of travel. Absent reads as "up" (except loseWeight → "down"). */
+  direction?: GoalDirection;
 };
 
 export type PersonalRecord = {
@@ -373,6 +408,8 @@ export type PersonalRecord = {
   timestamp: Timestamp;
 };
 
+export type PhotoKind = "front" | "side" | "back" | "custom" | "workout";
+
 export type ProgressPhoto = {
   id: ID;
   /** file:// URI of the copy stored in the app's documents directory. */
@@ -381,6 +418,9 @@ export type ProgressPhoto = {
   date: string;
   timestamp: Timestamp;
   note?: string;
+  kind?: PhotoKind;
+  pose?: string;
+  sessionId?: string;
 };
 
 export type DailyActivity = {

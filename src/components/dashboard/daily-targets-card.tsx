@@ -4,6 +4,7 @@ import { AppState, type AppStateStatus, Linking, Pressable, StyleSheet, Text, Vi
 import { GymCard } from "@/components/ui/gym-card";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import { GymColors, Radius, Spacing, Typography } from "@/constants/theme";
+import { Q, alpha } from "@/constants/quiet";
 import { DAILY_TARGETS } from "@/constants/targets";
 import { formatNumber } from "@/utils/format";
 import {
@@ -358,7 +359,7 @@ const styles = StyleSheet.create({
     width: "100%",
     paddingVertical: Spacing.one,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "rgba(255, 255, 255, 0.05)",
+    borderBottomColor: Q.color.line,
   },
 
   label: {
@@ -423,16 +424,16 @@ const styles = StyleSheet.create({
     minWidth: 44,
     paddingHorizontal: Spacing.two,
     paddingVertical: Spacing.one,
-    backgroundColor: "rgba(242, 196, 109, 0.12)",
+    backgroundColor: alpha(Q.accent.brass, 0.12),
     borderRadius: Radius.medium,
     borderWidth: 1,
-    borderColor: "rgba(242, 196, 109, 0.35)",
+    borderColor: alpha(Q.accent.brass, 0.35),
     justifyContent: "center",
     alignItems: "center",
   },
 
   stepPermissionButtonText: {
-    color: "#f2c46d",
+    color: Q.accent.brass,
     fontSize: Typography.caption,
     fontWeight: "600",
   },

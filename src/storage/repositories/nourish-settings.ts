@@ -1,3 +1,4 @@
+import { recordEvent } from "@/storage/events";
 import { createMutex } from "@/storage/mutex";
 import { getStorage, setStorage } from "@/storage/storage";
 import {
@@ -41,9 +42,27 @@ export async function saveNourishSettings(
   settings: NourishSettings,
 ): Promise<NourishSettings> {
   return settingsMutex.runExclusive(async () => {
+    const current = await readUnlocked();
     const normalized = normalizeSettings(settings);
 
     await setStorage(SETTINGS_KEY, normalized);
+
+    if (current.kcal !== normalized.kcal) {
+      await recordEvent("target.changed", {
+        module: "nourish",
+        key: "kcal",
+        from: current.kcal,
+        to: normalized.kcal,
+      });
+    }
+    if (current.protein !== normalized.protein) {
+      await recordEvent("target.changed", {
+        module: "nourish",
+        key: "protein",
+        from: current.protein,
+        to: normalized.protein,
+      });
+    }
 
     return normalized;
   });
@@ -54,9 +73,27 @@ export async function updateNourishSettings(
   change: (current: NourishSettings) => NourishSettings,
 ): Promise<NourishSettings> {
   return settingsMutex.runExclusive(async () => {
-    const next = normalizeSettings(change(await readUnlocked()));
+    const current = await readUnlocked();
+    const next = normalizeSettings(change(current));
 
     await setStorage(SETTINGS_KEY, next);
+
+    if (current.kcal !== next.kcal) {
+      await recordEvent("target.changed", {
+        module: "nourish",
+        key: "kcal",
+        from: current.kcal,
+        to: next.kcal,
+      });
+    }
+    if (current.protein !== next.protein) {
+      await recordEvent("target.changed", {
+        module: "nourish",
+        key: "protein",
+        from: current.protein,
+        to: next.protein,
+      });
+    }
 
     return next;
   });

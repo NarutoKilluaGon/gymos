@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "gymos",
+    "name": "GymOS",
     "slug": "gymos",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -8,9 +8,21 @@
     "scheme": "gymos",
     "userInterfaceStyle": "dark",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "bundleIdentifier": "com.gymos.app",
+      "buildNumber": "1",
+      "infoPlist": {
+        "NSMotionUsageDescription": "GymOS uses motion sensors to track your steps during the day.",
+        "NSPhotoLibraryUsageDescription": "GymOS accesses your photo library to save or select progress photos.",
+        "NSCameraUsageDescription": "GymOS uses your camera to take progress photos and workout selfies."
+      }
     },
     "android": {
+      "package": "com.gymos.app",
+      "versionCode": 1,
+      "permissions": [
+        "android.permission.ACTIVITY_RECOGNITION"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#141311",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -39,6 +51,19 @@
         {
           "color": "#C9A25A",
           "defaultChannel": "default"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "GymOS accesses your photo library to save or select progress photos.",
+          "cameraPermission": "GymOS uses your camera to take progress photos and workout selfies."
+        }
+      ],
+      [
+        "expo-sensors",
+        {
+          "motionPermission": "GymOS uses motion sensors to track your steps during the day."
         }
       ]
     ],

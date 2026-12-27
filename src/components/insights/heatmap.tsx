@@ -5,6 +5,7 @@ import {
   Spacing,
   Typography,
 } from "@/constants/theme";
+import { Q, alpha } from "@/constants/quiet";
 import type { HeatmapWeek } from "@/types/insights";
 import { getTodayKey } from "@/utils/date";
 
@@ -24,8 +25,8 @@ const LABEL_AREA = 16;
 
 const LEVEL_COLORS = [
   GymColors.background.surface,
-  "rgba(139, 158, 255, 0.32)",
-  "rgba(139, 158, 255, 0.62)",
+  alpha(Q.accent.periwinkle, 0.32),
+  alpha(Q.accent.periwinkle, 0.62),
   GymColors.semantic.accent,
 ];
 

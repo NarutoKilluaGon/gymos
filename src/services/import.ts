@@ -46,7 +46,7 @@ function discardCreatedFiles(created: readonly File[]): void {
         file.delete();
       }
     } catch (error) {
-      console.error("Couldn't clean up imported photo file", error);
+      if (__DEV__) console.error("Couldn't clean up imported photo file", error);
     }
   }
 }

@@ -57,6 +57,7 @@ export type SavedFood = {
   ingredients?: DraftItem[];
   servings?: number;
   createdAt: Timestamp;
+  archived?: boolean;
 } & Micronutrients;
 
 export async function getSavedFoods(): Promise<SavedFood[]> {
@@ -272,6 +273,14 @@ export async function updateSavedFood(
     await setStorage(SAVED_FOODS_KEY, foods);
     return updated;
   });
+}
+
+export async function archiveSavedFood(id: ID): Promise<SavedFood | null> {
+  return updateSavedFood(id, { archived: true });
+}
+
+export async function unarchiveSavedFood(id: ID): Promise<SavedFood | null> {
+  return updateSavedFood(id, { archived: false });
 }
 
 /**

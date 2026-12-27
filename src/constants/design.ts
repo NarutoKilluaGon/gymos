@@ -167,8 +167,6 @@ export const Type = {
     fontFamily: Q.font.sansMedium,
     fontSize: 11,
     lineHeight: 14,
-    letterSpacing: 1.2,
-    textTransform: "uppercase" as const,
     fontWeight: "500" as const,
   },
   button: {

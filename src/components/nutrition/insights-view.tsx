@@ -11,7 +11,7 @@ import {
   fmtInt,
   tap,
 } from "@/components/nutrition/nourish-ui";
-import { Q } from "@/constants/quiet";
+import { Q, alpha } from "@/constants/quiet";
 import type { useNourish } from "@/hooks/use-nourish";
 import { useTodayKey } from "@/hooks/use-today-key";
 import {
@@ -32,30 +32,26 @@ import { macroTargets } from "@/services/nourish/nutrition";
 import {
   formatWeight,
   fromKg,
-  suggestCalorieAdjustment,
   toKg,
   weeklySlope,
   weightChange,
 } from "@/services/nourish/weight";
 import { buildWeeklyRead } from "@/services/nourish/weekly-read";
-import type { NourishSettings } from "@/types/nourish";
 import { showToast, showUndoToast } from "@/utils/toast";
 
 type Nourish = ReturnType<typeof useNourish>;
 
 const SERIES: readonly { value: SeriesKey; label: string; color: string }[] = [
   { value: "protein", label: "Protein", color: Q.accent.sage },
-  { value: "carbs", label: "Carbs", color: "rgba(140, 197, 162, 0.7)" },
-  { value: "fat", label: "Fat", color: "rgba(140, 197, 162, 0.45)" },
+  { value: "carbs", label: "Carbs", color: alpha(Q.accent.sage, 0.7) },
+  { value: "fat", label: "Fat", color: alpha(Q.accent.sage, 0.45) },
   { value: "calories", label: "Calories", color: Q.accent.sage },
 ];
 
 export function InsightsView({
   nourish,
-  onChangeSettings,
 }: {
   nourish: Nourish;
-  onChangeSettings: (patch: Partial<NourishSettings>, description: string) => void;
 }) {
   const { data, records, actions, weightUnit } = nourish;
   const todayKey = useTodayKey();
@@ -78,12 +74,13 @@ export function InsightsView({
   const series = bucketSeries(days, seriesKey);
   const { rows, weakest } = mealByMeal(logged);
 
+  const slope = data ? weeklySlope(data.weights, todayKey) : null;
   const read =
     records && data
       ? buildWeeklyRead({
           days: recentDays(14, todayKey, records, data.settings),
           settings: data.settings,
-          weightSlope: weeklySlope(data.weights.slice(-14)),
+          weightSlope: slope,
         })
       : null;
 
@@ -98,9 +95,6 @@ export function InsightsView({
   const weights = data.weights;
   const recentWeights = weights.slice(-14);
   const change = weightChange(weights);
-  const slope = weeklySlope(recentWeights);
-  const adjustment =
-    slope === null ? 0 : suggestCalorieAdjustment(settings.weeklyRate, slope);
   const latest = weights[weights.length - 1];
 
   async function logWeight() {
@@ -252,26 +246,13 @@ export function InsightsView({
         </View>
         {slope !== null ? (
           <Text style={s.mute}>
-            Trend: {slope >= 0 ? "+" : ""}
+            Recent trend: {slope >= 0 ? "+" : ""}
             {(Math.round(fromKg(slope, weightUnit) * 100) / 100).toFixed(2)} {weightUnit}/week against a goal of{" "}
             {settings.weeklyRate >= 0 ? "+" : ""}
             {Math.round(fromKg(settings.weeklyRate, weightUnit) * 100) / 100} {weightUnit}/week.
           </Text>
         ) : weights.length > 0 ? (
-          <Text style={s.mute}>A week of weigh-ins unlocks your trend.</Text>
-        ) : null}
-        {adjustment !== 0 ? (
-          <View style={s.top}>
-            <Button
-              label={`Change calories ${adjustment > 0 ? "+" : ""}${adjustment} to ${settings.kcal + adjustment}`}
-              onPress={() =>
-                onChangeSettings(
-                  { kcal: settings.kcal + adjustment },
-                  `Calories ${settings.kcal} → ${settings.kcal + adjustment} (weight trend)`,
-                )
-              }
-            />
-          </View>
+          <Text style={s.mute}>A trend needs 6 weigh-in days across at least 2 weeks, within the last 28 days. Include a reading from the last 7 days.</Text>
         ) : null}
         {recentWeights.length > 0 ? (
           <View style={s.chips}>
@@ -317,7 +298,14 @@ export function InsightsView({
 function Summary({ label, value }: { label: string; value: string }) {
   return (
     <View style={s.summaryItem}>
-      <Text style={s.summaryValue}>{value}</Text>
+      <Text
+        style={s.summaryValue}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.62}
+      >
+        {value}
+      </Text>
       <Text style={s.mute}>{label}</Text>
     </View>
   );
@@ -366,7 +354,7 @@ const s = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: Q.color.line,
   },
-  summaryItem: { alignItems: "flex-start", flex: 1 },
+  summaryItem: { alignItems: "flex-start", flex: 1, minWidth: 0, paddingRight: 8 },
   summaryValue: {
     fontFamily: Q.font.displayMedium,
     fontWeight: "500",

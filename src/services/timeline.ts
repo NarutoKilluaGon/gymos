@@ -16,7 +16,11 @@ type TimelineEventType =
   | "water.logged"
   | "sleep.ended"
   | "northstar.changed"
-  | "routine.created";
+  | "routine.created"
+  | "steps.recorded"
+  | "phase.created"
+  | "phase.ended"
+  | "readiness.logged";
 
 const TIMELINE_EVENT_TYPES: TimelineEventType[] = [
   "workout.finished",
@@ -28,6 +32,10 @@ const TIMELINE_EVENT_TYPES: TimelineEventType[] = [
   "sleep.ended",
   "northstar.changed",
   "routine.created",
+  "steps.recorded",
+  "phase.created",
+  "phase.ended",
+  "readiness.logged",
 ];
 
 /** Discriminated union so `event.payload` narrows with `event.type`. */
@@ -156,6 +164,43 @@ function toTimelineItem(
         id: event.id,
         timestamp: event.timestamp,
         name: event.payload.name,
+      };
+
+    case "steps.recorded":
+      return {
+        kind: "steps",
+        id: event.id,
+        timestamp: event.timestamp,
+        count: event.payload.count,
+      };
+
+    case "phase.created":
+      return {
+        kind: "phase",
+        id: event.id,
+        timestamp: event.timestamp,
+        title: event.payload.title,
+        domain: event.payload.domain,
+        action: "started",
+      };
+
+    case "phase.ended":
+      return {
+        kind: "phase",
+        id: event.id,
+        timestamp: event.timestamp,
+        title: event.payload.domain === "forge" ? "Training block" : "Nutrition block",
+        domain: event.payload.domain,
+        action: "ended",
+      };
+
+    case "readiness.logged":
+      return {
+        kind: "readiness",
+        id: event.id,
+        timestamp: event.timestamp,
+        level: event.payload.level,
+        ...(event.payload.tag ? { tag: event.payload.tag } : {}),
       };
 
     case "workout.cardio.logged":
@@ -330,9 +375,54 @@ export async function getTimeline(): Promise<TimelineItem[]> {
       timestamp: entry.timestamp,
       text: entry.text,
       ...(entry.mood ? { mood: entry.mood } : {}),
+      ...(entry.pinned ? { pinned: true } : {}),
+      ...(entry.order !== undefined ? { order: entry.order } : {}),
     }));
 
-  return [...timelineEvents, ...journalItems].sort(
+  // Subtract any water.removed tombstones per day so Journal matches actual net hydration
+  const waterRemovedByDay = new Map<string, number>();
+  for (const ev of events) {
+    if (ev.type !== "water.removed") continue;
+    const dayKey = dateKeyFromTimestamp(ev.timestamp) ?? ev.timestamp.slice(0, 10);
+    const amt = Number((ev.payload as { amountMl?: number })?.amountMl ?? 0);
+    waterRemovedByDay.set(dayKey, (waterRemovedByDay.get(dayKey) ?? 0) + amt);
+  }
+
+  // Collapse multiple water logs on the same day into one summed entry so
+  // rapid hydration taps don't flood the unified Journal timeline.
+  const collapsedWater = new Map<string, Extract<TimelineItem, { kind: "water" }>>();
+  const nonWaterEvents: TimelineItem[] = [];
+
+  for (const item of timelineEvents) {
+    if (item.kind !== "water") {
+      nonWaterEvents.push(item);
+      continue;
+    }
+    const dayKey = dateKeyFromTimestamp(item.timestamp) ?? item.timestamp.slice(0, 10);
+    const existing = collapsedWater.get(dayKey);
+    if (!existing) {
+      collapsedWater.set(dayKey, { ...item });
+    } else {
+      collapsedWater.set(dayKey, {
+        ...existing,
+        amountMl: existing.amountMl + item.amountMl,
+        timestamp:
+          new Date(item.timestamp).getTime() > new Date(existing.timestamp).getTime()
+            ? item.timestamp
+            : existing.timestamp,
+      });
+    }
+  }
+
+  const netWaterItems: TimelineItem[] = [];
+  for (const [dayKey, item] of collapsedWater.entries()) {
+    const net = item.amountMl - (waterRemovedByDay.get(dayKey) ?? 0);
+    if (net > 0) {
+      netWaterItems.push({ ...item, amountMl: net });
+    }
+  }
+
+  return [...nonWaterEvents, ...netWaterItems, ...journalItems].sort(
     (a, b) =>
       new Date(b.timestamp).getTime() -
       new Date(a.timestamp).getTime(),

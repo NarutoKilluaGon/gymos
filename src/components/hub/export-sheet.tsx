@@ -1,36 +1,45 @@
-import { Share2 } from "lucide-react-native";
-import { useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { useEffect, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import {
-  GymColors,
-  Radius,
-  Spacing,
-  Typography,
-} from "@/constants/theme";
-import { shareExport } from "@/services/export";
+import { Button } from "@/components/ds/button";
+import { Sheet } from "@/components/ds/sheet";
+import { Q } from "@/constants/quiet";
+import { estimatePhotosExportSize, getLastExportDate, shareExport } from "@/services/export";
 import { showToast } from "@/utils/toast";
 
 type ExportSheetProps = {
+  visible: boolean;
   onClose: () => void;
 };
 
-export function ExportSheet({ onClose }: ExportSheetProps) {
+export function ExportSheet({ visible, onClose }: ExportSheetProps) {
   const [exporting, setExporting] = useState(false);
+  const [lastExport, setLastExport] = useState<string | null>(null);
+  const [includePhotos, setIncludePhotos] = useState(false);
+  const [photoSize, setPhotoSize] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (visible) {
+      void getLastExportDate().then(setLastExport);
+      void estimatePhotosExportSize().then((res) => {
+        if (res.count > 0) {
+          setPhotoSize(res.formatted);
+        } else {
+          setPhotoSize(null);
+        }
+      });
+    }
+  }, [visible]);
 
   async function handleExport() {
     if (exporting) return;
 
     setExporting(true);
     try {
-      await shareExport();
+      await shareExport({ includePhotos });
       showToast("Data exported", "success");
+      const updated = await getLastExportDate();
+      setLastExport(updated);
     } catch {
       showToast("Couldn't export data");
     } finally {
@@ -38,124 +47,100 @@ export function ExportSheet({ onClose }: ExportSheetProps) {
     }
   }
 
-  return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <View>
-          <Text style={styles.title}>Export data</Text>
+  const lastExportText = lastExport
+    ? `Last exported ${new Date(lastExport).toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      })}`
+    : "Never exported";
 
-          <Text style={styles.subtitle}>
-            Keep a copy of your history, offline.
-          </Text>
+  return (
+    <Sheet visible={visible} onClose={onClose} title="Export data">
+      <View style={styles.container}>
+        <Text style={styles.body}>
+          GymOS exports a single JSON file containing everything stored on this device: workouts, meals, measurements, journal notes, settings, and the event log. Nothing leaves your phone.
+        </Text>
+
+        <View style={styles.metaRow}>
+          <Text style={styles.metaLabel}>Backup status</Text>
+          <Text style={styles.metaValue}>{lastExportText}</Text>
         </View>
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Close export"
-          onPress={onClose}
-          style={styles.closeButton}
-        >
-          <Text style={styles.closeText}>×</Text>
-        </Pressable>
-      </View>
+        <View style={styles.metaRow}>
+          <Text style={styles.metaLabel}>Include photos</Text>
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityState={{ checked: includePhotos }}
+            accessibilityLabel="Include photos in export"
+            onPress={() => setIncludePhotos((prev) => !prev)}
+            hitSlop={8}
+          >
+            <Text style={[styles.toggleText, includePhotos && styles.toggleTextActive]}>
+              {includePhotos ? "Included" : "Excluded"}
+              {photoSize ? ` · ${photoSize}` : ""}
+            </Text>
+          </Pressable>
+        </View>
 
-      <Text style={styles.body}>
-        GymOS exports a single JSON file with everything this app
-        stores — workouts, meals, measurements, journal, settings,
-        and the full event log. Nothing leaves your device.
-      </Text>
-
-      <View style={styles.iconContainer}>
-        <Share2
-          size={40}
-          color={GymColors.text.tertiary}
-        />
-      </View>
-
-      <Pressable
-        onPress={handleExport}
-        disabled={exporting}
-        accessibilityRole="button"
-        accessibilityLabel="Export data"
-        style={styles.exportButton}
-      >
-        {exporting ? (
-          <ActivityIndicator
-            color={GymColors.background.primary}
+        <View style={styles.actionWrap}>
+          <Button
+            label="Export my data"
+            busy={exporting}
+            onPress={handleExport}
+            style={styles.exportBtn}
           />
-        ) : (
-          <Text style={styles.exportButtonText}>
-            Export my data
-          </Text>
-        )}
-      </Pressable>
-    </View>
+        </View>
+      </View>
+    </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: GymColors.background.surface,
-    borderTopLeftRadius: Radius.extraLarge,
-    borderTopRightRadius: Radius.extraLarge,
-    paddingHorizontal: Spacing.four,
-    paddingTop: Spacing.four,
-    paddingBottom: Spacing.six,
+    paddingBottom: 24,
+    gap: 16,
   },
-
-  header: {
+  body: {
+    fontFamily: Q.font.sansRegular,
+    fontSize: 14,
+    lineHeight: 20,
+    color: Q.color.mute,
+  },
+  metaRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: Spacing.three,
+    paddingVertical: 12,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: Q.color.line,
   },
-
-  title: {
-    color: GymColors.text.primary,
-    fontSize: Typography.h2,
-    fontWeight: "700",
+  metaLabel: {
+    fontFamily: Q.font.sansRegular,
+    fontSize: 13,
+    color: Q.color.mute,
   },
-
-  subtitle: {
-    color: GymColors.text.secondary,
-    fontSize: Typography.caption,
-    marginTop: Spacing.one,
+  metaValue: {
+    fontFamily: Q.font.sansMedium,
+    fontSize: 13,
+    color: Q.color.ink,
+    fontWeight: "500",
   },
-
-  closeButton: {
-    width: 40,
-    height: 40,
-    alignItems: "center",
-    justifyContent: "center",
+  actionWrap: {
+    marginTop: 8,
   },
-
-  closeText: {
-    color: GymColors.text.secondary,
-    fontSize: 30,
-    fontWeight: "300",
+  exportBtn: {
+    width: "100%",
   },
-
-  body: {
-    color: GymColors.text.secondary,
-    fontSize: Typography.body,
-    lineHeight: 22,
+  toggleText: {
+    fontFamily: Q.font.sansRegular,
+    fontSize: 13,
+    color: Q.color.mute,
   },
-
-  iconContainer: {
-    alignItems: "center",
-    marginVertical: Spacing.five,
-  },
-
-  exportButton: {
-    backgroundColor: GymColors.semantic.accent,
-    borderRadius: Radius.medium,
-    paddingVertical: Spacing.three,
-    alignItems: "center",
-  },
-
-  exportButtonText: {
-    color: GymColors.background.primary,
-    fontSize: Typography.body,
-    fontWeight: "700",
+  toggleTextActive: {
+    fontFamily: Q.font.sansMedium,
+    color: Q.color.ink,
+    fontWeight: "500",
   },
 });

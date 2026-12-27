@@ -1,3 +1,4 @@
+import { measurementTime } from "@/services/measurement-values";
 import { isCompletedWorkout } from "@/services/forge/history";
 import { sessionVolumeKg } from "@/services/forge/load";
 import { getAllDailyActivities } from "@/storage/daily";
@@ -8,7 +9,9 @@ import {
 } from "@/storage/repositories/measurements";
 import { getNorthStar } from "@/storage/repositories/north-star";
 import {
+  convertLength,
   convertWeight,
+  type LengthUnit,
   type WeightUnit,
 } from "@/storage/repositories/preferences";
 import type {
@@ -233,7 +236,7 @@ export async function getWeekInsights(): Promise<WeekInsights> {
 
     const inWeek = weightHistory.filter(
       (m) => {
-        const time = new Date(m.timestamp).getTime();
+        const time = measurementTime(m);
         return time >= weekStart && time <= weekEnd;
       },
     );
@@ -384,7 +387,7 @@ export async function getMonthlySummaries(
 
   for (const [monthKey] of buckets) {
     const inMonth = weightHistory.filter((m) => {
-      const time = new Date(m.timestamp).getTime();
+      const time = measurementTime(m);
       const start = new Date(
         `${monthKey}-01T00:00:00`,
       ).getTime();
@@ -522,42 +525,90 @@ export async function getVolumeTrend(
 export async function getNorthStarProgress(): Promise<GoalProgress | null> {
   const northStar = await getNorthStar();
 
+  // No goal set yet: the caller renders its own empty state. There is no
+  // placeholder goal to fall back on any more.
+  if (!northStar) {
+    return null;
+  }
+
   const bound =
-    northStar.metric !== undefined &&
-    northStar.targetValue !== undefined &&
-    northStar.unit !== undefined;
+    northStar.metric !== undefined && northStar.targetValue !== undefined;
 
   if (!bound) {
     return null;
   }
 
-  const latest = northStar.metric
-    ? await getLatestMeasurement(northStar.metric)
-    : undefined;
+  const metric = northStar.metric!;
+  const latest = await getLatestMeasurement(metric);
 
   const current = latest?.value ?? null;
   const storedTarget = northStar.targetValue!;
-  const unit = latest?.unit ?? northStar.unit!;
-  // current and target are rendered under a single unit label — convert
-  // the stored target into that unit for the math and display. The stored
-  // target itself is never rewritten here.
-  const target =
-    northStar.unit !== unit &&
+  // Prefer the unit the user's readings are actually stored in, so the two
+  // numbers below always share one label.
+  const unit =
+    latest?.unit ?? northStar.unit ?? (metric === "weight" ? "kg" : "in");
+
+  const isMassPair =
     (northStar.unit === "kg" || northStar.unit === "lb") &&
-    (unit === "kg" || unit === "lb")
-      ? convertWeight(storedTarget, northStar.unit, unit)
-      : storedTarget;
+    (unit === "kg" || unit === "lb");
+  const isLengthPair =
+    (northStar.unit === "in" || northStar.unit === "cm") &&
+    (unit === "in" || unit === "cm");
+
+  // current, baseline and target are rendered under a single unit label —
+  // convert the stored goal numbers into that unit for the math and
+  // display. What is stored is never rewritten here.
+  const convert = (value: number) => {
+    if (northStar.unit === undefined || northStar.unit === unit) {
+      return value;
+    }
+
+    if (isMassPair) {
+      return convertWeight(
+        value,
+        northStar.unit as WeightUnit,
+        unit as WeightUnit,
+      );
+    }
+
+    if (isLengthPair) {
+      return convertLength(
+        value,
+        northStar.unit as LengthUnit,
+        unit as LengthUnit,
+      );
+    }
+
+    return value;
+  };
+
+  const target = convert(storedTarget);
+  const baseline = northStar.baseline !== undefined ? convert(northStar.baseline) : null;
+
+  // Direction of travel. Explicit `direction` wins; older goals fall back to
+  // the rule they were written under.
+  const direction: GoalProgress["direction"] =
+    northStar.direction === "down" ||
+    (!northStar.direction && northStar.goalType === "loseWeight")
+      ? "descending"
+      : "ascending";
 
   let percent = 0;
 
-  if (current !== null && current > 0 && target > 0) {
-    const descending = northStar.goalType === "loseWeight";
+  if (current !== null && current > 0) {
+    if (baseline !== null && baseline !== target) {
+      // Progress from where the goal started. This is the honest reading:
+      // a goal set halfway to the target does not start at 70 %.
+      percent = Math.round(
+        Math.min(Math.max((current - baseline) / (target - baseline), 0), 1) * 100,
+      );
+    } else if (target > 0) {
+      // No baseline recorded: fall back to the ratio rule.
+      const fraction =
+        direction === "descending" ? target / current : current / target;
 
-    const fraction = descending ? target / current : current / target;
-
-    percent = Math.round(
-      Math.min(Math.max(fraction, 0), 1) * 100,
-    );
+      percent = Math.round(Math.min(Math.max(fraction, 0), 1) * 100);
+    }
   }
 
   return {
@@ -569,15 +620,12 @@ export async function getNorthStarProgress(): Promise<GoalProgress | null> {
       northStar.goalType !== undefined
         ? GOAL_TYPE_LABELS[northStar.goalType]
         : undefined,
-    metric: northStar.metric!,
+    metric,
     current,
     target,
     unit,
     percent,
-    direction:
-      northStar.goalType === "loseWeight"
-        ? "descending"
-        : "ascending",
+    direction,
   };
 }
 

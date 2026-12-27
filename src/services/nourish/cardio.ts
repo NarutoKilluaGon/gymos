@@ -86,6 +86,18 @@ function acsmMet(
 }
 
 /**
+ * Compendium of Physical Activities MET lookup for outdoor/indoor cycling speed.
+ */
+function cyclingMetForSpeed(speedKmH: number): number {
+  if (speedKmH < 16) return 4.0;
+  if (speedKmH < 19) return 6.8;
+  if (speedKmH < 22) return 8.0;
+  if (speedKmH < 26) return 10.0;
+  if (speedKmH < 32) return 12.0;
+  return 15.8;
+}
+
+/**
  * Deterministic calorie estimate for a typed cardio description.
  * Parses activity, duration, distance, incline and speed.
  * Never silently defaults unknown activities to Walk.
@@ -107,18 +119,29 @@ export function estimateCardio(
     const count = Number(floors[1]);
     const reps = Number(floors[2] ?? floors[3] ?? 1);
     const metres = Math.round(count * reps * METRES_PER_FLOOR);
-    const kcal = Math.round(
-      ((metres * weightKg * GRAVITY) / CLIMB_EFFICIENCY / JOULES_PER_KCAL) *
-        DESCENT_FACTOR,
-    );
+    const isDownOnly =
+      /\b(?:down|descend(?:ed|ing)?|downstairs)\b/.test(lower) &&
+      !/\b(?:up|climb(?:ed|ing)?|both|round\s*trip)\b/.test(lower);
+    const isUpOnly =
+      /\b(?:up\s*only|climb(?:ed|ing)?\s*only|one[\s-]way\s*up)\b/.test(lower);
+    const climbOnlyKcal =
+      (metres * weightKg * GRAVITY) / CLIMB_EFFICIENCY / JOULES_PER_KCAL;
+    // Default bare "19 floors" includes the descent (round-trip) unless user says up-only or down-only.
+    const factor = isDownOnly ? DESCENT_FACTOR - 1 : isUpOnly ? 1 : DESCENT_FACTOR;
+    const kcal = Math.round(climbOnlyKcal * factor);
+    const verb = isDownOnly
+      ? "descended"
+      : isUpOnly
+        ? "climbed"
+        : "climbed & descended";
 
     return {
       activity: "stairmaster",
       name: "Stair climb",
       detail:
         reps > 1
-          ? `${count} floors × ${reps}, about ${metres} m climbed`
-          : `${count} floors, about ${metres} m climbed`,
+          ? `${count} floors × ${reps}, about ${metres} m ${verb}`
+          : `${count} floors, about ${metres} m ${verb}`,
       minutes: 0,
       kcal,
       isEstimate: true,
@@ -193,6 +216,7 @@ export function estimateCardio(
   // Activity definition
   const isRun = matchedDef?.id === "running" || matchedDef?.id === "jogging";
   const isWalk = matchedDef?.id === "walking" || matchedDef?.id === "treadmill" || (!matchedDef && Boolean(steps));
+  const isCycle = matchedDef?.id === "cycling";
 
   // Calculate MET with potential incline/speed grade adjustment
   let effectiveMet = matchedDef?.met ?? (steps ? 3.5 : 4.5);
@@ -201,6 +225,11 @@ export function estimateCardio(
     const defaultSpeed = isRun ? 9 : 5;
     const finalSpeed = speedKmH ?? defaultSpeed;
     effectiveMet = acsmMet(isRun, finalSpeed, inclinePercent);
+  } else if (isCycle && speedKmH !== undefined && speedKmH > 0) {
+    effectiveMet = cyclingMetForSpeed(speedKmH);
+    if (minutes <= 0 && distanceKm && distanceKm > 0) {
+      minutes = Math.round(((distanceKm / speedKmH) * 60) * 10) / 10;
+    }
   }
 
   // Calorie calculation
@@ -221,11 +250,15 @@ export function estimateCardio(
     }
   } else if (minutes > 0) {
     detail = `${Math.round(minutes)} min`;
-    if (inclinePercent > 0) {
-      detail += `, ${inclinePercent}% incline`;
-    }
-    if (speedKmH !== undefined) {
-      detail += ` @ ${Math.round(speedKmH * 10) / 10} km/h`;
+    if (distanceKm && isCycle && speedKmH !== undefined) {
+      detail = `${Math.round(distanceKm * 10) / 10} km @ ${Math.round(speedKmH * 10) / 10} km/h`;
+    } else {
+      if (inclinePercent > 0) {
+        detail += `, ${inclinePercent}% incline`;
+      }
+      if (speedKmH !== undefined) {
+        detail += ` @ ${Math.round(speedKmH * 10) / 10} km/h`;
+      }
     }
   } else if (distanceKm) {
     detail = `${Math.round(distanceKm * 10) / 10} km`;

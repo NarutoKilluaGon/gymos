@@ -4,6 +4,7 @@ import {
   type Micronutrients,
 } from "@/types/gymos";
 import type { NourishSettings, SplitKey } from "@/types/nourish";
+import { Q } from "@/constants/quiet";
 
 /** Confidence assumed for records saved before confidence existed. */
 export const DEFAULT_CONFIDENCE = 0.7;
@@ -73,10 +74,10 @@ export type ConfidenceLabel = {
 };
 
 export function confidenceLabel(confidence: number): ConfidenceLabel {
-  if (confidence >= 0.8) return { color: "#4c9a6a", label: "solid" };
-  if (confidence >= 0.5) return { color: "#d9a441", label: "estimate" };
+  if (confidence >= 0.8) return { color: Q.accent.sage, label: "solid" };
+  if (confidence >= 0.5) return { color: Q.accent.brass, label: "estimate" };
 
-  return { color: "#c8634b", label: "rough guess" };
+  return { color: Q.color.mute, label: "rough guess" };
 }
 
 export function parseSplit(split: SplitKey): {

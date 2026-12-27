@@ -18,16 +18,17 @@ import {
   Spacing,
   Typography,
 } from "@/constants/theme";
+import { Q } from "@/constants/quiet";
 import type { JournalEntry } from "@/types/gymos";
 
 const MAX_CHARS = 500;
 
-const MOODS: { value: JournalEntry["mood"]; label: string; emoji: string }[] = [
-  { value: "great", label: "Great", emoji: "😄" },
-  { value: "good", label: "Good", emoji: "🙂" },
-  { value: "okay", label: "Okay", emoji: "😐" },
-  { value: "tired", label: "Tired", emoji: "😴" },
-  { value: "rough", label: "Rough", emoji: "😞" },
+const MOODS: { value: JournalEntry["mood"]; label: string }[] = [
+  { value: "great", label: "Great" },
+  { value: "good", label: "Good" },
+  { value: "okay", label: "Okay" },
+  { value: "tired", label: "Tired" },
+  { value: "rough", label: "Rough" },
 ];
 
 type JournalSheetProps = {
@@ -138,7 +139,6 @@ export function JournalSheet({
                   accessibilityLabel={m.label}
                   accessibilityState={{ selected: mood === m.value }}
                 >
-                  <Text style={styles.moodEmoji}>{m.emoji}</Text>
                   <Text style={styles.moodText}>{m.label}</Text>
                 </Pressable>
               ))}
@@ -173,7 +173,7 @@ const styles = StyleSheet.create({
 
   backdrop: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: "rgba(0, 0, 0, 0.55)",
+    backgroundColor: Q.color.scrim,
   },
 
   sheet: {

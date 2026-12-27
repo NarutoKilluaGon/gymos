@@ -13,11 +13,14 @@ import {
 } from "react-native";
 
 import { GymColors, Radius, Spacing, Typography } from "@/constants/theme";
+import { Q } from "@/constants/quiet";
 import type { Supplement } from "@/storage/repositories/supplements";
 import { getSupplements } from "@/storage/repositories/supplements";
 import {
+  doseStateOf,
   getSupplementLogsForDate,
   setSupplementTaken,
+  type SupplementDayLogs,
 } from "@/storage/repositories/supplement-logs";
 import { getTodayKey } from "@/utils/date";
 import { showToast } from "@/utils/toast";
@@ -34,7 +37,7 @@ export function SupplementLogSheet({
   onChanged,
 }: SupplementLogSheetProps) {
   const [supplements, setSupplements] = useState<Supplement[]>([]);
-  const [taken, setTaken] = useState<Record<string, boolean>>({});
+  const [taken, setTaken] = useState<SupplementDayLogs>({});
 
   useEffect(() => {
     if (!visible) return;
@@ -53,7 +56,8 @@ export function SupplementLogSheet({
   }, [visible]);
 
   async function handleToggle(supplementId: string) {
-    const next = !taken[supplementId];
+    const previous = taken[supplementId];
+    const next = doseStateOf(previous) !== "taken";
 
     setTaken((current) => ({
       ...current,
@@ -65,10 +69,17 @@ export function SupplementLogSheet({
       onChanged();
     } catch {
       // Revert the optimistic toggle on failure.
-      setTaken((current) => ({
-        ...current,
-        [supplementId]: !next,
-      }));
+      setTaken((current) => {
+        const reverted = { ...current };
+
+        if (previous === undefined) {
+          delete reverted[supplementId];
+        } else {
+          reverted[supplementId] = previous;
+        }
+
+        return reverted;
+      });
       showToast("Couldn't log supplement");
     }
   }
@@ -136,33 +147,35 @@ export function SupplementLogSheet({
               style={styles.scroll}
               showsVerticalScrollIndicator={false}
             >
-              {supplements.map((supplement) => (
-                <View key={supplement.id} style={styles.row}>
-                  <Text style={styles.rowText}>
-                    {supplement.name}
-                  </Text>
+              {supplements.map((supplement) => {
+                const isTaken =
+                  doseStateOf(taken[supplement.id]) === "taken";
 
-                  <Pressable
-                    onPress={() => handleToggle(supplement.id)}
-                    style={[
-                      styles.toggle,
-                      taken[supplement.id] && styles.toggleOn,
-                    ]}
-                    accessibilityRole="switch"
-                    accessibilityState={{ checked: !!taken[supplement.id] }}
-                    accessibilityLabel={`Toggle ${supplement.name}`}
-                  >
-                    <Text
-                      style={[
-                        styles.toggleText,
-                        taken[supplement.id] && styles.toggleTextOn,
-                      ]}
-                    >
-                      {taken[supplement.id] ? "Taken" : "Not taken"}
+                return (
+                  <View key={supplement.id} style={styles.row}>
+                    <Text style={styles.rowText}>
+                      {supplement.name}
                     </Text>
-                  </Pressable>
-                </View>
-              ))}
+
+                    <Pressable
+                      onPress={() => handleToggle(supplement.id)}
+                      style={[styles.toggle, isTaken && styles.toggleOn]}
+                      accessibilityRole="switch"
+                      accessibilityState={{ checked: isTaken }}
+                      accessibilityLabel={`Toggle ${supplement.name}`}
+                    >
+                      <Text
+                        style={[
+                          styles.toggleText,
+                          isTaken && styles.toggleTextOn,
+                        ]}
+                      >
+                        {isTaken ? "Taken" : "Not taken"}
+                      </Text>
+                    </Pressable>
+                  </View>
+                );
+              })}
             </ScrollView>
           )}
         </View>
@@ -179,7 +192,7 @@ const styles = StyleSheet.create({
 
   backdrop: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: "rgba(0, 0, 0, 0.55)",
+    backgroundColor: Q.color.scrim,
   },
 
   sheet: {

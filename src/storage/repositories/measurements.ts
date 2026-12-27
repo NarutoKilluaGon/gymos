@@ -2,21 +2,66 @@ import { getAllDailyActivities, readAllDailyActivitiesUnlocked, readDailyActivit
 import { appendEvent } from "@/storage/events";
 import type {
   Measurement,
+  MeasurementSide,
   MeasurementType,
   MeasurementUnit,
 } from "@/types/gymos";
 import { getTodayKey } from "@/utils/date";
 import { createId } from "@/utils/id";
+import { compareMeasurements, isMeasurementDate, measurementDateKey } from "@/services/measurement-values";
+
+export function normalizeMeasurement(raw: unknown): Measurement | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const m = raw as Record<string, unknown>;
+  if (
+    typeof m.id !== "string" ||
+    typeof m.type !== "string" ||
+    typeof m.value !== "number" ||
+    typeof m.unit !== "string"
+  ) {
+    return null;
+  }
+  const timestamp = typeof m.timestamp === "string" ? m.timestamp : new Date().toISOString();
+  const side =
+    m.side === "left" || m.side === "right" || m.side === "bilateral"
+      ? (m.side as MeasurementSide)
+      : undefined;
+
+  return {
+    id: m.id,
+    type: m.type as MeasurementType,
+    value: m.value,
+    unit: m.unit as MeasurementUnit,
+    timestamp,
+    ...(isMeasurementDate(m.date) ? { date: m.date } : {}),
+    ...(side ? { side } : {}),
+  };
+}
 
 export async function addMeasurement(
-  type: MeasurementType,
-  value: number,
-  unit: MeasurementUnit,
+  typeOrObj:
+    | MeasurementType
+    | {
+        type: MeasurementType;
+        value: number;
+        unit: MeasurementUnit;
+        side?: MeasurementSide;
+        date?: string;
+      },
+  valueArg?: number,
+  unitArg?: MeasurementUnit,
+  sideArg?: MeasurementSide,
 ): Promise<Measurement> {
+  const isObj = typeof typeOrObj === "object" && typeOrObj !== null;
+  const type = isObj ? typeOrObj.type : typeOrObj;
+  const value = isObj ? typeOrObj.value : valueArg!;
+  const unit = isObj ? typeOrObj.unit : unitArg!;
+  const side = isObj ? typeOrObj.side : sideArg;
+  const date = isObj && typeOrObj.date ? typeOrObj.date : getTodayKey();
+  if (!isMeasurementDate(date)) throw new Error("Invalid measurement date");
+
   const saved = await withDailyLock(async () => {
-    const activity = await readDailyActivityUnlocked(
-      getTodayKey(),
-    );
+    const activity = await readDailyActivityUnlocked(date);
 
     const measurement: Measurement = {
       id: createId(),
@@ -24,6 +69,8 @@ export async function addMeasurement(
       value,
       unit,
       timestamp: new Date().toISOString(),
+      date,
+      ...(side ? { side } : {}),
     };
 
     if (!Array.isArray(activity.measurements)) {
@@ -56,20 +103,22 @@ export async function addMeasurement(
 }
 
 /**
- * Replace today's weight reading with `value`: one atomic transaction, so a
- * day never holds two readings. Everything (find today's weight readings,
+ * Replace one day's weight reading with `value`: one atomic transaction, so a
+ * day never holds two readings. Everything (find that day's weight readings,
  * drop them, add the new one) happens under the daily lock and lands in a
  * single write — concurrent calls serialize, and a failed write leaves the
  * previous reading untouched instead of deleting it. Readings of other
  * types and other days are not touched. Any duplicate weight readings
- * already stored for today are collapsed into the one replacement.
+ * already stored for that day are collapsed into the one replacement.
  */
-export async function replaceTodayWeight(
+export async function replaceWeightOn(
+  dateKey: string,
   value: number,
   unit: MeasurementUnit,
 ): Promise<Measurement> {
+  if (!isMeasurementDate(dateKey)) throw new Error("Invalid measurement date");
   const { saved, removedIds } = await withDailyLock(async () => {
-    const activity = await readDailyActivityUnlocked(getTodayKey());
+    const activity = await readDailyActivityUnlocked(dateKey);
     const existing = Array.isArray(activity.measurements)
       ? activity.measurements
       : [];
@@ -82,6 +131,7 @@ export async function replaceTodayWeight(
       value,
       unit,
       timestamp: new Date().toISOString(),
+      date: dateKey,
     };
 
     activity.measurements = [
@@ -110,25 +160,80 @@ export async function replaceTodayWeight(
   return saved;
 }
 
+/** Replace today's weight reading (the common case). */
+export async function replaceTodayWeight(
+  value: number,
+  unit: MeasurementUnit,
+): Promise<Measurement> {
+  return replaceWeightOn(getTodayKey(), value, unit);
+}
+
+/**
+ * The single entry point every screen writes measurements through.
+ *
+ * Weight is *replaced* for the day it belongs to, so one day never holds
+ * two weight readings no matter which screen logged it (Home, the body
+ * sheet, Nourish or Compass). Every other measurement type is appended —
+ * history is never deleted to make a new reading win.
+ */
+export async function recordMeasurement(input: {
+  type: MeasurementType;
+  value: number;
+  unit: MeasurementUnit;
+  side?: MeasurementSide;
+  date?: string;
+}): Promise<Measurement> {
+  const dateKey = input.date ?? getTodayKey();
+
+  if (input.type === "weight") {
+    return replaceWeightOn(dateKey, input.value, input.unit);
+  }
+
+  return addMeasurement({
+    type: input.type,
+    value: input.value,
+    unit: input.unit,
+    ...(input.side ? { side: input.side } : {}),
+    date: dateKey,
+  });
+}
+
 export async function getMeasurements(
   type?: MeasurementType,
 ): Promise<Measurement[]> {
   const data = await getAllDailyActivities();
 
-  return Object.values(data)
-    .flatMap((activity) =>
-      Array.isArray(activity.measurements) ? activity.measurements : [],
-    )
-    .filter(
-      (measurement): measurement is Measurement =>
-        measurement != null &&
-        typeof measurement === "object" &&
-        (type === undefined || measurement.type === type),
-    )
-    .sort(
-      (a, b) =>
-        new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
-    );
+  const stored = Object.entries(data).flatMap(([date, activity]) =>
+    Array.isArray(activity.measurements)
+      ? activity.measurements.map((raw) => ({ raw, date })) : [],
+  );
+
+  const found: { measurement: Measurement; index: number }[] = [];
+
+  stored.forEach(({ raw, date }, index) => {
+    const measurement = normalizeMeasurement(raw);
+    // Recover the effective date of old backdated entries without rewriting storage.
+    if (measurement && !measurement.date && isMeasurementDate(date)) measurement.date = date;
+
+    if (
+      measurement !== null &&
+      (type === undefined || measurement.type === type)
+    ) {
+      found.push({ measurement, index });
+    }
+  });
+
+  // Newest first. Two readings written in the same millisecond (two saves in
+  // one tap, a fast log screen) tie on the timestamp — the one stored later
+  // is the newer reading, so insertion order breaks the tie instead of
+  // leaving "latest" up to the engine's sort.
+  return found
+    .sort((a, b) => {
+      const byTime = compareMeasurements(b.measurement, a.measurement);
+
+      return byTime !== 0 ? byTime : b.index - a.index;
+    })
+    .map((entry) => entry.measurement);
 }
 
 export async function getLatestMeasurement(
@@ -175,7 +280,8 @@ export async function restoreMeasurement(
   measurement: Measurement,
 ): Promise<void> {
   await withDailyLock(async () => {
-    const date = measurement.timestamp.slice(0, 10);
+    const date = measurementDateKey(measurement);
+    if (!date) throw new Error("Invalid measurement date");
     const activity = await readDailyActivityUnlocked(date);
     if (!Array.isArray(activity.measurements)) {
       activity.measurements = [];

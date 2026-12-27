@@ -9,9 +9,16 @@ import {
   View,
 } from "react-native";
 import Reanimated from "react-native-reanimated";
-import { Plus } from "lucide-react-native";
+import { ChevronLeft, Plus, X } from "lucide-react-native";
+import { Modal } from "react-native";
+import { GuidesBrowser } from "@/components/guides/guides-browser";
 
 import { Crossfade } from "@/components/ds/seg";
+import { LibraryList, type LibraryItem, type LibraryScopeTab } from "@/components/ds/library-list";
+import { PhaseBlockCard } from "@/components/ds/phase-block-card";
+import { ExerciseDetailView } from "@/components/ds/exercise-detail-view";
+import { MUSCLE_GROUPS, EXERCISES, type Exercise, type MuscleGroup } from "@/data/exercises";
+import { archiveCustomExercise, restoreCustomExercise } from "@/storage/repositories/forge-settings";
 import {
   DraftScope,
   DraftTextField,
@@ -30,7 +37,6 @@ import {
 import { Button, Field, Label, Pill, Seg } from "@/components/workouts/forge-ui";
 import { F } from "@/constants/forge-theme";
 import { Q } from "@/constants/quiet";
-import type { MuscleGroup } from "@/data/exercises";
 import type { ForgeData } from "@/hooks/use-forge";
 import { hapticLight } from "@/utils/haptics";
 import { listLayout } from "@/utils/motion";
@@ -55,9 +61,72 @@ import {
 } from "@/services/forge/plan";
 import { activePlan, MAX_REST_SECONDS } from "@/services/forge/settings";
 import type { CatalogExercise, ForgeSettings, Plan, PlanExercise } from "@/types/forge";
-import { showUndoToast } from "@/utils/toast";
+import { showToast, showUndoToast } from "@/utils/toast";
 
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+
+function GuidesLinkButton() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Pressable
+        onPress={() => setOpen(true)}
+        hitSlop={8}
+        style={{ paddingHorizontal: 8, paddingVertical: 6 }}
+        accessibilityRole="button"
+        accessibilityLabel="Open training guides"
+      >
+        <Text style={{ fontFamily: Q.font.sansMedium, fontSize: 13, color: F.acc }}>
+          Guides
+        </Text>
+      </Pressable>
+      <Modal
+        visible={open}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setOpen(false)}
+      >
+        <View style={{ flex: 1, justifyContent: "flex-end" }}>
+          <Pressable
+            style={{ ...StyleSheet.absoluteFill, backgroundColor: Q.color.scrim }}
+            onPress={() => setOpen(false)}
+          />
+          <View
+            style={{
+              maxHeight: "90%",
+              backgroundColor: Q.color.bg,
+              borderTopLeftRadius: 22,
+              borderTopRightRadius: 22,
+              padding: 20,
+            }}
+          >
+            <View
+              style={{
+                flexDirection: "row",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: 12,
+              }}
+            >
+              <Text style={{ fontFamily: Q.font.displaySemiBold, fontSize: 20, color: Q.color.ink }}>
+                Training guides
+              </Text>
+              <Pressable onPress={() => setOpen(false)} hitSlop={10}>
+                <X size={20} color={Q.color.ink} />
+              </Pressable>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <GuidesBrowser
+                initialCategory="training"
+                onNavigate={() => setOpen(false)}
+              />
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+    </>
+  );
+}
 const REST_CHOICES = [
   { value: 0, label: "Off" },
   { value: 60, label: "60s" },
@@ -101,6 +170,23 @@ export function PlanView({
   const [renameCustomTarget, setRenameCustomTarget] = useState<{ id: string; name: string } | null>(null);
   const [exerciseMenu, setExerciseMenu] = useState<{ dayId: string; index: number } | null>(null);
   const [supersetInfoOpen, setSupersetInfoOpen] = useState(false);
+  const [exerciseLibraryOpen, setExerciseLibraryOpen] = useState(false);
+  const [exerciseDetailItem, setExerciseDetailItem] = useState<CatalogExercise | Exercise | null>(null);
+  const [exerciseScope, setExerciseScope] = useState("all");
+
+  const exerciseLibraryItems: LibraryItem[] = catalog.map((e) => ({
+    id: e.id,
+    name: e.name,
+    sub: e.primaryMuscles?.join(", ") || (e.bodyweight ? "Bodyweight" : e.loadType ?? "Standard"),
+    rightValue: e.muscleGroup,
+    category: e.muscleGroup.toLowerCase(),
+    archived: e.archived,
+  }));
+
+  const exerciseScopeTabs: LibraryScopeTab[] = [
+    { id: "all", label: "All" },
+    ...MUSCLE_GROUPS.map((g) => ({ id: g.toLowerCase(), label: g })),
+  ];
 
   const currentDay =
     plan?.days.find((d) => d.id === activeDayId) ?? plan?.days[0] ?? null;
@@ -223,10 +309,108 @@ export function PlanView({
     }
   };
 
+  if (exerciseDetailItem) {
+    return (
+      <ExerciseDetailView
+        exercise={exerciseDetailItem}
+        onBack={() => setExerciseDetailItem(null)}
+        onArchive={async (ex) => {
+          if ("custom" in ex && ex.custom) {
+            await archiveCustomExercise(ex.id);
+            setExerciseDetailItem((prev) => (prev ? { ...prev, archived: true } : null));
+            showToast(`${ex.name} archived`);
+          }
+        }}
+        onRestore={async (ex) => {
+          if ("custom" in ex && ex.custom) {
+            await restoreCustomExercise(ex.id);
+            setExerciseDetailItem((prev) => (prev ? { ...prev, archived: false } : null));
+            showToast(`${ex.name} restored`);
+          }
+        }}
+      />
+    );
+  }
+
+  if (exerciseLibraryOpen) {
+    return (
+      <View style={s.libraryContainer}>
+        <View style={s.libraryHeader}>
+          <Pressable
+            onPress={() => setExerciseLibraryOpen(false)}
+            hitSlop={12}
+            style={s.backBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Back to Plan"
+          >
+            <ChevronLeft size={22} color={Q.color.ink} strokeWidth={2} />
+          </Pressable>
+          <Text style={s.libraryHeaderTitle}>Exercises</Text>
+          <Text style={s.libraryModule}>Forge</Text>
+        </View>
+        <LibraryList
+          accentColor={Q.accent.ember}
+          items={exerciseLibraryItems}
+          scopeTabs={exerciseScopeTabs}
+          selectedScope={exerciseScope}
+          onSelectScope={setExerciseScope}
+          searchPlaceholder="Search exercises..."
+          onSelectItem={(item) => {
+            const found =
+              catalog.find((c) => c.id === item.id) ??
+              EXERCISES.find((e) => e.id === item.id) ??
+              null;
+            if (found) setExerciseDetailItem(found);
+          }}
+          onAddItem={() => {
+            setPickFor("custom");
+          }}
+          addLabel="+ New Exercise"
+          onRestoreItem={async (item) => {
+            await restoreCustomExercise(item.id);
+            showToast(`${item.name} restored`);
+          }}
+        />
+        {pickFor === "custom" ? (
+          <ExercisePickerSheet
+            visible={pickFor === "custom"}
+            onClose={() => setPickFor(null)}
+            catalog={catalog}
+            onPick={() => setPickFor(null)}
+            onCreate={async (name, muscle, bw) => {
+              const created = await onCreateExercise(name, muscle, bw);
+              setPickFor(null);
+              return created;
+            }}
+          />
+        ) : null}
+      </View>
+    );
+  }
+
   return (
     <DraftScope value={drafts ?? null}>
       <View style={s.root}>
-        {/* PLAN SELECTION PILLS */}
+        <PhaseBlockCard
+          domain="forge"
+          accentColor={Q.accent.ember}
+          plans={settings.plans.map((p) => ({ id: p.id, name: p.name }))}
+          activePlanId={plan?.id}
+          onActivatePlan={(planId) =>
+            void onSave((current) => ({ ...current, activePlanId: planId }))
+          }
+          onCreatePlanForBlock={async (name) => {
+            const createdPlan = newPlan(name);
+            const ok = await onSave((current) => ({
+              ...current,
+              plans: [...current.plans, createdPlan],
+              activePlanId: createdPlan.id,
+            }));
+            return ok ? createdPlan.id : null;
+          }}
+        />
+
+        {/* PLAN SELECTION PILLS & EXERCISES LINK */}
         <View style={s.pills}>
           {settings.plans.map((entry) => (
             <Pill
@@ -237,6 +421,16 @@ export function PlanView({
             />
           ))}
           <Pill label="+ New plan" onPress={() => setNewOpen(true)} />
+          <Pressable
+            onPress={() => setExerciseLibraryOpen(true)}
+            hitSlop={8}
+            style={s.exercisesLinkBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Exercises"
+          >
+            <Text style={s.exercisesLinkText}>Exercises</Text>
+          </Pressable>
+          <GuidesLinkButton />
         </View>
 
         {!plan ? (
@@ -1329,5 +1523,44 @@ const s = StyleSheet.create({
     fontSize: 14,
     fontWeight: "600",
     color: Q.accent.ember,
+  },
+  libraryContainer: {
+    flex: 1,
+    backgroundColor: Q.color.bg,
+  },
+  libraryHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 24,
+    paddingTop: 16,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: Q.color.line,
+  },
+  backBtn: {
+    marginRight: 12,
+  },
+  libraryHeaderTitle: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: "500",
+    color: Q.color.ink,
+  },
+  libraryModule: {
+    fontSize: 13,
+    color: Q.accent.ember,
+    fontWeight: "600",
+  },
+  exercisesLinkBtn: {
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    justifyContent: "center",
+  },
+  exercisesLinkText: {
+    fontSize: 13,
+    color: Q.color.ink,
+    textDecorationLine: "underline",
+    fontWeight: "500",
   },
 });

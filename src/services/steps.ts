@@ -22,7 +22,7 @@ function flush(): void {
   // Background write — a storage failure here must not surface a toast
   // every 30s. Log it; the deltas are intentionally dropped on error.
   addSteps(delta).catch((error) => {
-    console.error("[Steps] Failed to persist step count", error);
+    if (__DEV__) console.error("[Steps] Failed to persist step count", error);
   });
 }
 
@@ -53,7 +53,7 @@ export async function getStepPermissionStatus(): Promise<StepPermissionStatus> {
 
     return "not_granted";
   } catch (error) {
-    console.warn("[Steps] Failed to get pedometer permission status", error);
+    if (__DEV__) console.warn("[Steps] Failed to get pedometer permission status", error);
     return "unavailable";
   }
 }
@@ -81,7 +81,7 @@ export async function requestStepPermission(): Promise<StepPermissionStatus> {
 
     return "not_granted";
   } catch (error) {
-    console.warn("[Steps] Failed to request pedometer permission", error);
+    if (__DEV__) console.warn("[Steps] Failed to request pedometer permission", error);
     return "not_granted";
   }
 }
@@ -115,7 +115,7 @@ export async function startStepTracking(): Promise<boolean> {
       return false;
     }
   } catch (error) {
-    console.warn("[Steps] Failed to initialise pedometer", error);
+    if (__DEV__) console.warn("[Steps] Failed to initialise pedometer", error);
     return false;
   }
 

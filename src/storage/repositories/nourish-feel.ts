@@ -1,3 +1,4 @@
+import { appendEvent } from "@/storage/events";
 import { createMutex } from "@/storage/mutex";
 import { getStorage, setStorage } from "@/storage/storage";
 import type { FeelMap, FeelValue } from "@/types/nourish";
@@ -59,16 +60,28 @@ export async function toggleFeel(
   key: string,
   value: FeelValue,
 ): Promise<void> {
-  await feelMutex.runExclusive(async () => {
+  const nextValue = await feelMutex.runExclusive(async () => {
     const map = clean(await getStorage<unknown>(FEEL_KEY));
     const day = { ...(map[dateKey] ?? {}) };
+    let stored: FeelValue | null = value;
 
-    if (day[key] === value) delete day[key];
-    else day[key] = value;
+    if (day[key] === value) {
+      delete day[key];
+      stored = null;
+    } else {
+      day[key] = value;
+    }
 
     if (Object.keys(day).length === 0) delete map[dateKey];
     else map[dateKey] = day;
 
     await setStorage(FEEL_KEY, map);
+    return stored;
+  });
+
+  await appendEvent("meal.feel.logged", {
+    date: dateKey,
+    key,
+    value: nextValue,
   });
 }

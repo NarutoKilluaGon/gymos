@@ -9,8 +9,11 @@ import {
 } from "react-native";
 
 import { N, NRadius } from "@/constants/nourish-theme";
+import { Q } from "@/constants/quiet";
 import { tap } from "@/components/nutrition/nourish-ui";
+import { validateFoodMacros } from "@/services/nourish/validation";
 import { hapticLight, hapticSuccess } from "@/utils/haptics";
+import { showToast } from "@/utils/toast";
 import type { DraftItem } from "@/types/nourish";
 
 export type FoodItemCardStatus = "matched" | "estimated" | "needs-input" | "loading";
@@ -58,8 +61,10 @@ export const FoodItemCard = memo(function FoodItemCard({
   const [draftF, setDraftF] = useState(String(Math.round(item.fat)));
 
   function commitEdit() {
-    setIsEditing(false);
-    if (!onChange) return;
+    if (!onChange) {
+      setIsEditing(false);
+      return;
+    }
 
     const p = Math.max(0, Number(draftP) || 0);
     const c = Math.max(0, Number(draftC) || 0);
@@ -67,6 +72,16 @@ export const FoodItemCard = memo(function FoodItemCard({
     const autoKcal = Math.round(4 * p + 4 * c + 9 * f);
     const cal = draftKcal.trim() !== "" ? Math.max(0, Number(draftKcal) || 0) : autoKcal;
 
+    const check = validateFoodMacros({ calories: cal, protein: p, carbs: c, fat: f });
+    if (!check.ok) {
+      showToast(check.error ?? "Check your numbers.", "error");
+      return;
+    }
+    if (check.warning) {
+      showToast(check.warning);
+    }
+
+    setIsEditing(false);
     onChange({
       ...item,
       name: draftName.trim() || item.name,
@@ -151,7 +166,9 @@ export const FoodItemCard = memo(function FoodItemCard({
             >
               {isLoading
                 ? "Estimating…"
-                : isMatched
+                : item.source === "recent" && !isNeedsInput
+                  ? "Previous log"
+                  : isMatched
                   ? "Matched"
                   : isEstimated
                     ? (isLowConfidence ? "Check this" : "Estimated")
@@ -342,7 +359,7 @@ const styles = StyleSheet.create({
   },
   cardUnapproved: {
     opacity: 0.7,
-    borderColor: "rgba(255,255,255,0.06)",
+    borderColor: Q.color.line,
   },
   headerRow: {
     flexDirection: "row",
@@ -394,19 +411,19 @@ const styles = StyleSheet.create({
     backgroundColor: N.card2,
   },
   chipMatched: {
-    backgroundColor: "rgba(76, 154, 106, 0.15)",
+    backgroundColor: Q.color.surface2,
   },
   chipEstimated: {
-    backgroundColor: "rgba(217, 164, 65, 0.15)",
+    backgroundColor: Q.color.surface2,
   },
   chipCheckThis: {
-    backgroundColor: "rgba(217, 164, 65, 0.25)",
+    backgroundColor: Q.color.surface2,
   },
   chipNeedsInput: {
-    backgroundColor: "rgba(200, 99, 75, 0.15)",
+    backgroundColor: Q.color.surface2,
   },
   chipLoading: {
-    backgroundColor: "rgba(129, 169, 150, 0.15)",
+    backgroundColor: Q.color.surface2,
   },
   chipText: {
     fontSize: 11,
@@ -488,7 +505,6 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: N.dim,
     marginBottom: 2,
-    textTransform: "uppercase",
   },
   fieldInput: {
     backgroundColor: N.card2,
@@ -522,7 +538,7 @@ const styles = StyleSheet.create({
     marginTop: 10,
     paddingTop: 8,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: "rgba(255,255,255,0.04)",
+    borderTopColor: Q.color.line,
   },
   stepper: {
     flexDirection: "row",

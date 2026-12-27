@@ -1,7 +1,6 @@
 import * as Haptics from "expo-haptics";
 import {
   ArrowUp,
-  Bookmark,
   Pencil,
 } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -42,12 +41,16 @@ import {
   fmtInt,
   tap,
 } from "@/components/nutrition/nourish-ui";
-import { Q } from "@/constants/quiet";
+import { accentOutline, Q } from "@/constants/quiet";
 import { N, NSerif } from "@/constants/nourish-theme";
+import { RecentFoods } from "@/components/nutrition/recent-foods";
+import { recentFoods, recentFoodToDraft } from "@/services/nourish/recent-foods";
 import { useFoodLogger } from "@/hooks/use-food-logger";
 import type { useNourish } from "@/hooks/use-nourish";
 import { useTodayKey } from "@/hooks/use-today-key";
 import { dayTitle } from "@/services/nourish/format";
+import { getActivePhase, phaseProgress } from "@/storage/repositories/phases";
+import type { NourishTargetPhase } from "@/types/phases";
 import { slotOfMeal, timeOfDay } from "@/services/nourish/slots";
 import { savedFoodToDraft } from "@/services/nourish/resolve-log";
 import { normalizeFoodName } from "@/services/food-db";
@@ -98,6 +101,19 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
   // null follows "today" (so it rolls over at midnight); a string is a past
   // day the user deliberately navigated to and stays put.
   const [picked, setPicked] = useState<string | null>(null);
+  const [activeGoalBlock, setActiveGoalBlock] = useState<NourishTargetPhase | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    void getActivePhase("nourish")
+      .then((phase) => {
+        if (mounted) setActiveGoalBlock(phase?.domain === "nourish" ? phase : null);
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
   const [dayPickerOpen, setDayPickerOpen] = useState(false);
   const dayKey = picked ?? todayKey;
   const [input, setInput] = useState("");
@@ -111,9 +127,11 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
   const [renamingOccasion, setRenamingOccasion] = useState<EatingOccasion | null>(null);
   const [renameInput, setRenameInput] = useState("");
   const [savingMealOccasion, setSavingMealOccasion] = useState<EatingOccasion | null>(null);
+  const [excludedMealIds, setExcludedMealIds] = useState<Set<string>>(() => new Set());
   const [saveMealName, setSaveMealName] = useState("");
   const [saveMealBusy, setSaveMealBusy] = useState(false);
   const [selectedFeelLabels, setSelectedFeelLabels] = useState<Record<string, string>>({});
+  const [expandedFeelIds, setExpandedFeelIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     let active = true;
@@ -289,6 +307,10 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
     save: actions.logDraft,
     onCardioText: openCardio,
   });
+
+  const recent = useMemo(() => recentFoods(
+    records ? [...records.values()].flatMap((record) => record.meals) : [], dayKey,
+  ), [records, dayKey]);
 
   const suggestions = useMemo<Suggestion[]>(() => {
     if (!data || !day || !ideasOpen) return [];
@@ -487,16 +509,21 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
 
   async function handleSaveMeal() {
     if (!savingMealOccasion || !saveMealName.trim() || saveMealBusy) return;
+    const includedMeals = savingMealOccasion.meals.filter(
+      (item) => !excludedMealIds.has(item.id),
+    );
+    if (includedMeals.length === 0) return;
     setSaveMealBusy(true);
     try {
       const saved = await actions.saveMealWithItems(
         saveMealName.trim(),
-        savingMealOccasion.meals,
+        includedMeals,
         savingMealOccasion.slot,
       );
       if (saved) {
         showToast("Saved to Kitchen › Meals", "success");
         setSavingMealOccasion(null);
+        setExcludedMealIds(new Set());
       }
     } catch {
       showToast("Couldn't save meal");
@@ -554,6 +581,17 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
           onOpenMicros={() => setMicrosOpen(true)}
         />
 
+        <Text style={s.goalBlockStrip}>
+          {activeGoalBlock
+            ? (() => {
+                const prog = phaseProgress(activeGoalBlock, todayKey);
+                return todayKey > activeGoalBlock.endDate
+                  ? `Goal block ended (${activeGoalBlock.title}) · Maintenance default in Me`
+                  : `${activeGoalBlock.title} · Week ${prog.currentWeek}/${prog.totalWeeks} · ends ${activeGoalBlock.endDate}`;
+              })()
+            : "Maintenance (default) — set a deficit or bulk block in Me"}
+        </Text>
+
 
 
         {occasions.map((occasion) => {
@@ -590,6 +628,7 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
                       onPress={() => {
                         tap();
                         setSavingMealOccasion(occasion);
+                        setExcludedMealIds(new Set());
                         setSaveMealName(title);
                       }}
                       style={s.saveMealHeaderBtn}
@@ -612,18 +651,50 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
                 ))}
                 {(() => {
                   const currentFeel = occasion.feel ?? day.feel[id] ?? day.feel[slot];
+                  const activeLabel =
+                    selectedFeelLabels[id] ??
+                    (currentFeel === 1
+                      ? "Light"
+                      : currentFeel === 2
+                        ? "Good"
+                        : currentFeel === 3
+                          ? "Heavy"
+                          : undefined);
+                  const isExpanded = Boolean(expandedFeelIds[id]) || !activeLabel;
+
+                  if (!isExpanded && activeLabel) {
+                    return (
+                      <View style={s.feelBar}>
+                        <View style={s.feelLinks}>
+                          <Text style={s.feelPrompt}>Felt after meal</Text>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Feeling: ${activeLabel}. Tap to change`}
+                            hitSlop={6}
+                            onPress={() => {
+                              tap();
+                              setExpandedFeelIds((prev) => ({
+                                ...prev,
+                                [id]: true,
+                              }));
+                            }}
+                            style={s.feelCollapsedChip}
+                          >
+                            <Text style={s.feelCollapsedChipText}>
+                              {activeLabel} · Change
+                            </Text>
+                          </Pressable>
+                        </View>
+                      </View>
+                    );
+                  }
 
                   return (
                     <View style={s.feelBar}>
                       <Text style={s.feelPrompt}>How did it feel?</Text>
                       <View style={s.feelLinks}>
                         {SATIETY_OPTIONS.map((item) => {
-                          const active =
-                            selectedFeelLabels[id] === item.label ||
-                            (!selectedFeelLabels[id] &&
-                              ((currentFeel === 1 && item.label === "Light") ||
-                                (currentFeel === 2 && item.label === "Good") ||
-                                (currentFeel === 3 && item.label === "Heavy")));
+                          const active = activeLabel === item.label;
 
                           return (
                             <Pressable
@@ -636,6 +707,10 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
                                 setSelectedFeelLabels((prev) => ({
                                   ...prev,
                                   [id]: item.label,
+                                }));
+                                setExpandedFeelIds((prev) => ({
+                                  ...prev,
+                                  [id]: false,
                                 }));
                                 void actions.setFeel(dayKey, id, item.value);
                               }}
@@ -712,6 +787,12 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
           },
         ]}
       >
+        {input.trim() === "" && !keyboardOpen && (
+          <RecentFoods foods={recent} disabled={logger.busy} onSelect={(food) => {
+            tap();
+            logger.openReview([recentFoodToDraft(food)], { notice: "From your previous log. Check the portion before saving." });
+          }} />
+        )}
         {/* Quick action links row */}
         <View style={s.dockLinks}>
           <Pressable
@@ -774,6 +855,11 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
             </Pressable>
           )}
         </View>
+        {logger.eatingOut ? (
+          <Text style={[s.mute, { marginBottom: 8, paddingHorizontal: 4 }]}>
+            Eating out on — marks your next log as a rough estimate (wider ±range).
+          </Text>
+        ) : null}
 
         <View style={s.dock}>
           <TextInput
@@ -917,16 +1003,28 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
       </Sheet>
       <Sheet
         visible={savingMealOccasion !== null}
-        onClose={() => setSavingMealOccasion(null)}
+        onClose={() => {
+          setSavingMealOccasion(null);
+          setExcludedMealIds(new Set());
+        }}
         title="Save meal"
-        footer={
-          <Button
-            label="Save meal"
-            kind="primary"
-            onPress={() => void handleSaveMeal()}
-            disabled={saveMealBusy || !saveMealName.trim()}
-          />
-        }
+        footer={(() => {
+          const keptCount = savingMealOccasion
+            ? savingMealOccasion.meals.filter((m) => !excludedMealIds.has(m.id)).length
+            : 0;
+          return (
+            <Button
+              label={
+                keptCount === 0
+                  ? "Select at least 1 item"
+                  : `Save ${keptCount} ${keptCount === 1 ? "item" : "items"}`
+              }
+              kind="primary"
+              onPress={() => void handleSaveMeal()}
+              disabled={saveMealBusy || !saveMealName.trim() || keptCount === 0}
+            />
+          );
+        })()}
       >
         <View style={{ gap: 14, paddingBottom: 16 }}>
           <Field
@@ -939,25 +1037,52 @@ export function TodayView({ nourish }: { nourish: Nourish }) {
           {savingMealOccasion && (
             <View style={s.saveMealItemsContainer}>
               <Text style={s.saveMealItemsHeader}>
-                Included items ({savingMealOccasion.meals.length})
+                Included items (
+                {savingMealOccasion.meals.filter((m) => !excludedMealIds.has(m.id)).length}
+                {" of "}
+                {savingMealOccasion.meals.length}) — tap to remove or restore
               </Text>
               <View style={s.saveMealItemsList}>
-                {savingMealOccasion.meals.map((item, idx) => (
-                  <View
-                    key={item.id}
-                    style={[
-                      s.saveMealItemRow,
-                      idx < savingMealOccasion.meals.length - 1 && s.saveMealItemBorder,
-                    ]}
-                  >
-                    <Text style={s.saveMealItemName} numberOfLines={1}>
-                      {item.name}
-                    </Text>
-                    <Text style={s.saveMealItemMeta}>
-                      {item.qty ?? "1 serving"} · {fmtInt(item.calories ?? 0)} kcal
-                    </Text>
-                  </View>
-                ))}
+                {savingMealOccasion.meals.map((item, idx) => {
+                  const excluded = excludedMealIds.has(item.id);
+                  return (
+                    <Pressable
+                      key={item.id}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: !excluded }}
+                      accessibilityLabel={`${excluded ? "Include" : "Exclude"} ${item.name}`}
+                      onPress={() => {
+                        tap();
+                        setExcludedMealIds((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(item.id)) next.delete(item.id);
+                          else next.add(item.id);
+                          return next;
+                        });
+                      }}
+                      style={[
+                        s.saveMealItemRow,
+                        idx < savingMealOccasion.meals.length - 1 && s.saveMealItemBorder,
+                        excluded && { opacity: 0.45 },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          s.saveMealItemName,
+                          excluded && { textDecorationLine: "line-through" },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {item.name}
+                      </Text>
+                      <Text style={s.saveMealItemMeta}>
+                        {excluded
+                          ? "Removed · tap to add"
+                          : `${item.qty ?? "1 serving"} · ${fmtInt(item.calories ?? 0)} kcal  ×`}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
               </View>
             </View>
           )}
@@ -986,9 +1111,20 @@ function EntryRow({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Edit ${meal.name}`}
+        accessibilityHint="Long press to save this food to your library"
+        accessibilityActions={[
+          { name: "save", label: isSaved ? `${meal.name} is saved` : `Save ${meal.name}` },
+        ]}
+        onAccessibilityAction={(e) => {
+          if (e.nativeEvent.actionName === "save") onBookmark();
+        }}
         onPress={() => {
           tap();
           onPress();
+        }}
+        onLongPress={() => {
+          tap();
+          onBookmark();
         }}
         style={s.entryMainPressable}
       >
@@ -996,27 +1132,11 @@ function EntryRow({
           <Text style={s.entryName} numberOfLines={2}>
             {meal.name}
           </Text>
-          <Text style={s.entrySubText}>
+          <Text style={s.entrySubText} numberOfLines={1}>
             {meal.qty ?? "1 serving"} · {Math.round(meal.protein ?? 0)}g protein
           </Text>
         </View>
         <Text style={s.entryKcal}>{fmtInt(meal.calories ?? 0)} kcal</Text>
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={isSaved ? `${meal.name} is saved` : `Save ${meal.name}`}
-        hitSlop={12}
-        onPress={() => {
-          tap();
-          onBookmark();
-        }}
-        style={s.bookmarkBtn}
-      >
-        <Bookmark
-          size={16}
-          color={isSaved ? Q.accent.sage : Q.color.mute}
-          fill={isSaved ? Q.accent.sage : "none"}
-        />
       </Pressable>
     </View>
   );
@@ -1061,9 +1181,7 @@ const s = StyleSheet.create({
   stat: {},
   statLabel: {
     color: N.mute,
-    fontSize: 11,
-    letterSpacing: 1,
-    textTransform: "uppercase",
+    fontSize: 13,
   },
   statValue: {
     color: N.ink,
@@ -1143,17 +1261,10 @@ const s = StyleSheet.create({
     flexDirection: "row",
     alignItems: "baseline",
     justifyContent: "space-between",
-    marginRight: 8,
-  },
-  bookmarkBtn: {
-    minWidth: 44,
-    minHeight: 44,
-    paddingHorizontal: 8,
-    justifyContent: "center",
-    alignItems: "center",
+    marginRight: 0,
   },
   entryLine: { borderBottomWidth: 1, borderBottomColor: Q.color.line },
-  entryMain: { flex: 1, paddingRight: 12 },
+  entryMain: { flex: 1, flexShrink: 1, minWidth: 0, paddingRight: 12 },
   entryName: { fontFamily: Q.font.sansMedium, color: Q.color.ink, fontSize: 16, fontWeight: "500" },
   entrySubText: { fontFamily: Q.font.sansRegular, color: Q.color.mute, fontSize: 13, marginTop: 2 },
   entryKcal: {
@@ -1253,9 +1364,9 @@ const s = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 8,
-    backgroundColor: "rgba(140, 197, 162, 0.15)",
+    backgroundColor: "transparent",
     borderWidth: 1,
-    borderColor: "rgba(140, 197, 162, 0.4)",
+    borderColor: accentOutline(Q.accent.sage),
   },
   feelCollapsedChipText: {
     fontFamily: Q.font.sansSemiBold,
@@ -1274,6 +1385,8 @@ const s = StyleSheet.create({
   },
   dockLinks: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    rowGap: 8,
     alignItems: "center",
     gap: 18,
     marginBottom: 12,
@@ -1301,7 +1414,7 @@ const s = StyleSheet.create({
     backgroundColor: Q.color.bg,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "rgba(140, 197, 162, 0.4)",
+    borderColor: accentOutline(Q.accent.sage),
     paddingLeft: 16,
     paddingRight: 8,
     paddingVertical: 6,
@@ -1327,4 +1440,11 @@ const s = StyleSheet.create({
     justifyContent: "center",
   },
   sendOff: { opacity: 0.4 },
+  goalBlockStrip: {
+    fontFamily: Q.font.sansRegular,
+    fontSize: 12,
+    color: Q.color.mute,
+    marginTop: 8,
+    marginBottom: 4,
+  },
 });

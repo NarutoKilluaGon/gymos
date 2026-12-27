@@ -7,6 +7,8 @@ export type TimelineItem =
       timestamp: Timestamp;
       text: string;
       mood?: "great" | "good" | "okay" | "tired" | "rough";
+      pinned?: boolean;
+      order?: number;
     }
   | {
       kind: "workout";
@@ -71,4 +73,25 @@ export type TimelineItem =
       durationMin: number;
       distanceKm?: number;
       calories?: number;
+    }
+  | {
+      kind: "steps";
+      id: ID;
+      timestamp: Timestamp;
+      count: number;
+    }
+  | {
+      kind: "phase";
+      id: ID;
+      timestamp: Timestamp;
+      title: string;
+      domain: "forge" | "nourish";
+      action: "started" | "ended";
+    }
+  | {
+      kind: "readiness";
+      id: ID;
+      timestamp: Timestamp;
+      level: "low" | "steady" | "charged";
+      tag?: string;
     };
