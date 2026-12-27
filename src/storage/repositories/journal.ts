@@ -8,23 +8,29 @@ import {
 } from "@/storage/daily";
 import { appendEvent } from "@/storage/events";
 import type { JournalEntry } from "@/types/gymos";
-import { getTodayKey } from "@/utils/date";
+import { getTodayKey, timestampForKey } from "@/utils/date";
 import { createId } from "@/utils/id";
 
 export async function addJournalEntry(
   text: string,
   mood?: JournalEntry["mood"],
+  dateKey?: string,
 ): Promise<JournalEntry> {
+  const today = getTodayKey();
+  const targetKey = dateKey && dateKey <= today ? dateKey : today;
+  const entryTimestamp =
+    targetKey === today
+      ? new Date().toISOString()
+      : timestampForKey(targetKey, "20:00");
+
   const saved = await withDailyLock(async () => {
-    const activity = await readDailyActivityUnlocked(
-      getTodayKey(),
-    );
+    const activity = await readDailyActivityUnlocked(targetKey);
 
     const entry: JournalEntry = {
       id: createId(),
       text,
       mood,
-      timestamp: new Date().toISOString(),
+      timestamp: entryTimestamp,
     };
 
     if (!Array.isArray(activity.journal)) {
@@ -45,6 +51,27 @@ export async function addJournalEntry(
   });
 
   return saved;
+}
+
+export async function updateJournalEntry(
+  journalId: string,
+  text: string,
+): Promise<void> {
+  await withDailyLock(async () => {
+    const data = await readAllDailyActivitiesUnlocked();
+
+    for (const activity of Object.values(data)) {
+      if (!Array.isArray(activity.journal)) continue;
+      const idx = activity.journal.findIndex((item) => item.id === journalId);
+      if (idx < 0) continue;
+
+      activity.journal = activity.journal.map((item, i) =>
+        i === idx ? { ...item, text } : item,
+      );
+      await writeDailyActivityUnlocked(activity);
+      return;
+    }
+  });
 }
 
 export async function deleteJournalEntry(

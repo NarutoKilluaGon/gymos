@@ -23,6 +23,8 @@ import { StreakCard } from "@/components/dashboard/streak-card";
 import { SupplementLogSheet } from "@/components/dashboard/supplement-log-sheet";
 import { WorkoutCard } from "@/components/dashboard/workout-card";
 import { ModuleRow } from "@/components/ds/module-row";
+import { ReadinessChip } from "@/components/ds/readiness-chip";
+import { TabTourBanner } from "@/components/ds/tab-tour-banner";
 import { PressableScale } from "@/components/ds/pressable-scale";
 import { TextLinkBar } from "@/components/ds/text-link";
 import { WeekStrip } from "@/components/ds/week-strip";
@@ -69,7 +71,7 @@ import {
   getEnabledSupplementProgress,
   type SupplementProgress,
 } from "@/storage/repositories/supplement-logs";
-import { addWater, getTodayWater } from "@/storage/repositories/water";
+import { addWater, getTodayWater, removeLastWaterToday } from "@/storage/repositories/water";
 import {
   getActiveSession,
   getAllSessions,
@@ -282,6 +284,19 @@ export default function HomeScreen() {
       void refreshLoggedDays();
     } catch {
       showToast("Couldn't save water");
+    }
+  }
+
+  async function handleWaterUndo() {
+    try {
+      const removed = await removeLastWaterToday();
+      if (!removed) return;
+      const totalWaterMl = await getTodayWater();
+      setWater(totalWaterMl / 1000);
+      void refreshLoggedDays();
+      showToast(`Removed ${removed.amountMl} ml`);
+    } catch {
+      showToast("Couldn't undo water");
     }
   }
 
@@ -506,6 +521,7 @@ export default function HomeScreen() {
         </View>
 
         <View style={styles.heroSection}>
+          <TabTourBanner tab="home" accentColor={Q.accent.brass} />
           <Text style={styles.todayTitle}>Today</Text>
           <Text style={styles.summarySentence}>{summarySentence}</Text>
         </View>
@@ -517,6 +533,8 @@ export default function HomeScreen() {
           accentColor={Q.accent.brass}
           style={styles.weekStrip}
         />
+
+        <ReadinessChip />
 
         {/* 4. Module Rows */}
         <View style={styles.modulesSection}>
@@ -579,12 +597,49 @@ export default function HomeScreen() {
             title="Water"
             accent={Q.accent.cyan}
             subtitle={`${water.toFixed(1)} of ${DAILY_TARGETS.waterL.toFixed(1)} L`}
-            action={{
-              label: "+250 ml",
-              variant: "outline",
-              accentColor: Q.accent.cyan,
-              onPress: () => void handleWaterAdd(0.25),
-            }}
+            onPress={() => router.push("/water" as never)}
+            action={
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                {water > 0 ? (
+                  <PressableScale
+                    onPress={() => void handleWaterUndo()}
+                    accessibilityRole="button"
+                    accessibilityLabel="Undo last water log"
+                    style={{
+                      height: 36,
+                      paddingHorizontal: 10,
+                      borderRadius: 14,
+                      borderWidth: 1,
+                      borderColor: `${Q.accent.cyan}66`,
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <Text style={{ color: Q.accent.cyan, fontSize: 13, fontFamily: Q.font.sansMedium }}>
+                      −
+                    </Text>
+                  </PressableScale>
+                ) : null}
+                <PressableScale
+                  onPress={() => void handleWaterAdd(0.25)}
+                  accessibilityRole="button"
+                  accessibilityLabel="+250 ml"
+                  style={{
+                    height: 36,
+                    paddingHorizontal: 12,
+                    borderRadius: 14,
+                    borderWidth: 1,
+                    borderColor: `${Q.accent.cyan}66`,
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Text style={{ color: Q.color.ink, fontSize: 13, fontFamily: Q.font.sansMedium }}>
+                    +250 ml
+                  </Text>
+                </PressableScale>
+              </View>
+            }
             progress={{
               value: water,
               target: DAILY_TARGETS.waterL,
@@ -607,35 +662,45 @@ export default function HomeScreen() {
             />
           )}
 
-          {/* Supplements (if configured) */}
-          {supplementProgress.total > 0 && (
-            <ModuleRow
-              title="Supplements"
-              accent={Q.accent.brass}
-              subtitle={`${supplementProgress.taken} of ${supplementProgress.total} taken`}
-              action={{
-                label: "Log",
-                variant: "outline",
-                accentColor: Q.accent.brass,
-                onPress: () => router.push("/supplements"),
-              }}
-              progress={{
-                value: supplementProgress.taken,
-                target: supplementProgress.total,
-                color: Q.accent.brass,
-              }}
-              onPress={() => router.push("/supplements")}
-            />
-          )}
+          {/* Supplements (always discoverable) */}
+          <ModuleRow
+            title="Supplements"
+            accent={Q.accent.brass}
+            subtitle={
+              supplementProgress.total > 0
+                ? `${supplementProgress.taken} of ${supplementProgress.total} taken`
+                : "Tap to add daily supplements"
+            }
+            action={
+              supplementProgress.total > 0
+                ? {
+                    label: "Log",
+                    variant: "outline",
+                    accentColor: Q.accent.brass,
+                    onPress: () => router.push("/supplements"),
+                  }
+                : undefined
+            }
+            progress={
+              supplementProgress.total > 0
+                ? {
+                    value: supplementProgress.taken,
+                    target: supplementProgress.total,
+                    color: Q.accent.brass,
+                  }
+                : undefined
+            }
+            onPress={() => router.push("/supplements")}
+          />
         </View>
 
-        {/* 5. Action Links Bar */}
+        {/* 5. Action Links Bar — open dedicated full screens directly */}
         <TextLinkBar
           style={styles.actionLinksBar}
           items={[
             {
               label: "Body",
-              onPress: () => setBodySheetOpen(true),
+              onPress: () => router.push("/body" as never),
             },
             {
               label: "Sleep",
@@ -643,11 +708,11 @@ export default function HomeScreen() {
             },
             {
               label: "Journal",
-              onPress: () => setJournalSheetOpen(true),
+              onPress: () => router.push("/journal" as never),
             },
             {
               label: "Cardio",
-              onPress: () => setCardioSheetOpen(true),
+              onPress: () => router.push("/cardio" as never),
             },
           ]}
         />
@@ -670,6 +735,11 @@ export default function HomeScreen() {
               </View>
 
               <Text style={styles.northStarGoal}>{northStar.title}</Text>
+              {northStar.why ? (
+                <Text style={styles.summarySentence} numberOfLines={2}>
+                  {northStar.why}
+                </Text>
+              ) : null}
             </PressableScale>
           ) : (
             <>

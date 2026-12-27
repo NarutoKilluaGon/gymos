@@ -81,7 +81,9 @@ import {
 } from "@/services/forge/timing";
 import type { CatalogExercise } from "@/types/forge";
 import type { SessionPr, WorkoutSession } from "@/types/gymos";
-import { showUndoToast } from "@/utils/toast";
+import { getAllExerciseCues, setExerciseCue } from "@/storage/repositories/exercise-cues";
+import { addJournalEntry } from "@/storage/repositories/journal";
+import { showToast, showUndoToast } from "@/utils/toast";
 
 export {
   createDraftRegistry,
@@ -111,6 +113,8 @@ type SheetState =
   | { kind: "add" }
   | { kind: "swap"; index: number }
   | { kind: "note"; index: number }
+  | { kind: "pinnedCue"; index: number }
+  | { kind: "thought" }
   | { kind: "targetReps"; index: number }
   | { kind: "plates"; index: number }
   | { kind: "exerciseMenu"; index: number }
@@ -156,6 +160,19 @@ export function ForgeSession({
     prs: SessionPr[];
     trimmed: boolean;
   } | null>(null);
+  const [pinnedCues, setPinnedCues] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    let mounted = true;
+    void getAllExerciseCues()
+      .then((cues) => {
+        if (mounted) setPinnedCues(cues);
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const finished = Boolean(session.endedAt);
   const paused = Boolean(session.pausedAt);
@@ -251,7 +268,13 @@ export function ForgeSession({
             ...exercise,
             sets:
               mode === "complete"
-                ? exercise.sets.map((set) => ({ ...set, completed: true }))
+                ? exercise.sets
+                    .map((set) => {
+                      const hasData = (set.weight ?? 0) > 0 || (set.reps ?? 0) > 0;
+                      if (set.completed) return set;
+                      return hasData ? { ...set, completed: true } : null;
+                    })
+                    .filter((set): set is NonNullable<typeof set> => set !== null)
                 : exercise.sets.filter((set) => set.completed),
           }))
           .filter((exercise) => exercise.sets.length > 0);
@@ -423,6 +446,7 @@ export function ForgeSession({
                 isLinkedAbove={linkedAbove}
                 isLinkedBelow={linkedBelow}
                 highlightedSetIndices={highlightedSetIndices}
+                pinnedCue={pinnedCues[exercise.exerciseId]}
                 progressionSuggestion={progression}
                 onApplyProgression={(newWeight) => {
                   update((current) => {
@@ -535,6 +559,11 @@ export function ForgeSession({
               ? (exerciseSheet?.name ?? "Note")
               : "Workout note"
           }
+          subtitle={
+            sheet.kind === "note" && sheet.index >= 0
+              ? "Applies to this session only. Use Pinned cue to remember something every time."
+              : undefined
+          }
           initial={
             sheet.kind === "note"
               ? sheet.index >= 0
@@ -547,6 +576,51 @@ export function ForgeSession({
               setNote(current, sheet.kind === "note" ? sheet.index : -1, note, new Date()),
             )
           }
+        />
+
+        <NoteSheet
+          key={sheet.kind === "pinnedCue" ? `cue-${sheet.index}` : "cue-closed"}
+          visible={sheet.kind === "pinnedCue"}
+          onClose={() => setSheet({ kind: "none" })}
+          title={
+            sheet.kind === "pinnedCue" && exerciseSheet
+              ? `Pinned cue · ${exerciseSheet.name}`
+              : "Pinned cue"
+          }
+          subtitle="Shown automatically every time you train this exercise (e.g. seat pin, grip width)."
+          placeholder="e.g. Seat pin 4, pause at bottom"
+          initial={
+            sheet.kind === "pinnedCue" && exerciseSheet
+              ? (pinnedCues[exerciseSheet.exerciseId] ?? "")
+              : ""
+          }
+          onSave={(cue) => {
+            if (sheet.kind !== "pinnedCue" || !exerciseSheet) return;
+            const exId = exerciseSheet.exerciseId;
+            void setExerciseCue(exId, cue)
+              .then((next) => {
+                setPinnedCues(next);
+                showToast(cue.trim() ? "Pinned cue saved" : "Pinned cue cleared");
+              })
+              .catch(() => showToast("Couldn't save cue"));
+          }}
+        />
+
+        <NoteSheet
+          key={sheet.kind === "thought" ? "thought-open" : "thought-closed"}
+          visible={sheet.kind === "thought"}
+          onClose={() => setSheet({ kind: "none" })}
+          title="Log a thought"
+          subtitle="Saved straight to your Journal with today's timestamp."
+          placeholder="Something that clicked during this session..."
+          initial=""
+          onSave={(text) => {
+            const trimmed = text.trim();
+            if (!trimmed) return;
+            void addJournalEntry(`[Workout · ${session.name}] ${trimmed}`)
+              .then(() => showToast("Saved to Journal"))
+              .catch(() => showToast("Couldn't save thought"));
+          }}
         />
 
         {RepTargetSheet ? (
@@ -598,6 +672,12 @@ export function ForgeSession({
               if (sheet.kind === "exerciseMenu") {
                 const idx = sheet.index;
                 setSheet({ kind: "note", index: idx });
+              }
+            }}
+            onPinnedCue={() => {
+              if (sheet.kind === "exerciseMenu") {
+                const idx = sheet.index;
+                setSheet({ kind: "pinnedCue", index: idx });
               }
             }}
             onTargetReps={() => {
@@ -665,6 +745,25 @@ export function ForgeSession({
               session.exercises[sheet.exerciseIndex]?.sets[sheet.setIndex]?.toFailure ||
               parseRepTarget(session.exercises[sheet.exerciseIndex]?.repTarget).kind === "amrap"
             }
+            rir={session.exercises[sheet.exerciseIndex]?.sets[sheet.setIndex]?.rir}
+            onSetRir={(rir) => {
+              const { exerciseIndex, setIndex } = sheet;
+              update((current) => {
+                const exercises = current.exercises.map((ex, i) =>
+                  i === exerciseIndex
+                    ? {
+                        ...ex,
+                        sets: ex.sets.map((st, j) =>
+                          j === setIndex
+                            ? { ...st, rir, toFailure: rir === 0 ? true : st.toFailure }
+                            : st,
+                        ),
+                      }
+                    : ex,
+                );
+                return { ...current, exercises };
+              });
+            }}
             onToggleWarmup={() => {
               const { exerciseIndex, setIndex } = sheet;
               update((current) => toggleWarmup(current, exerciseIndex, setIndex, new Date()));
@@ -703,6 +802,7 @@ export function ForgeSession({
               );
             }}
             onNote={() => setSheet({ kind: "note", index: -1 })}
+            onThought={() => setSheet({ kind: "thought" })}
             onDelete={() => {
               setSheet({ kind: "none" });
               drafts.flushAll();
@@ -730,12 +830,23 @@ export function ForgeSession({
           visible={sheet.kind === "finish"}
           onClose={() => setSheet({ kind: "none" })}
           open={counts.total - counts.done}
+          filledOpen={session.exercises.reduce(
+            (sum, ex) =>
+              sum +
+              ex.sets.filter(
+                (st) => !st.warmup && !st.completed && ((st.weight ?? 0) > 0 || (st.reps ?? 0) > 0),
+              ).length,
+            0,
+          )}
           onFinish={(mode) => void finishWith(mode)}
         />
 
         <SummarySheet
           visible={summary !== null}
-          onClose={() => setSummary(null)}
+          onClose={() => {
+            setSummary(null);
+            onClose();
+          }}
           durationLabel={formatClock(durationMs(session, now))}
           volumeLabel={`${fmtInt(fromKg(sessionVolumeKg(session), unit))} ${unit}`}
           sets={counts.done}
@@ -744,6 +855,8 @@ export function ForgeSession({
           trimmed={summary?.trimmed ?? false}
           formatPr={(pr) => `${round1(pr.weight)} ${pr.unit}×${pr.reps}`}
           sessionId={session.id}
+          feel={session.feel}
+          onSelectFeel={(feel) => update((current) => ({ ...current, feel }))}
         />
       </Screen>
     </DraftScope>

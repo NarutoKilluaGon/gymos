@@ -11,7 +11,9 @@ import {
 import { N, NRadius } from "@/constants/nourish-theme";
 import { Q } from "@/constants/quiet";
 import { tap } from "@/components/nutrition/nourish-ui";
+import { validateFoodMacros } from "@/services/nourish/validation";
 import { hapticLight, hapticSuccess } from "@/utils/haptics";
+import { showToast } from "@/utils/toast";
 import type { DraftItem } from "@/types/nourish";
 
 export type FoodItemCardStatus = "matched" | "estimated" | "needs-input" | "loading";
@@ -59,8 +61,10 @@ export const FoodItemCard = memo(function FoodItemCard({
   const [draftF, setDraftF] = useState(String(Math.round(item.fat)));
 
   function commitEdit() {
-    setIsEditing(false);
-    if (!onChange) return;
+    if (!onChange) {
+      setIsEditing(false);
+      return;
+    }
 
     const p = Math.max(0, Number(draftP) || 0);
     const c = Math.max(0, Number(draftC) || 0);
@@ -68,6 +72,16 @@ export const FoodItemCard = memo(function FoodItemCard({
     const autoKcal = Math.round(4 * p + 4 * c + 9 * f);
     const cal = draftKcal.trim() !== "" ? Math.max(0, Number(draftKcal) || 0) : autoKcal;
 
+    const check = validateFoodMacros({ calories: cal, protein: p, carbs: c, fat: f });
+    if (!check.ok) {
+      showToast(check.error ?? "Check your numbers.", "error");
+      return;
+    }
+    if (check.warning) {
+      showToast(check.warning);
+    }
+
+    setIsEditing(false);
     onChange({
       ...item,
       name: draftName.trim() || item.name,

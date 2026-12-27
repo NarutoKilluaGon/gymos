@@ -153,13 +153,19 @@ export function RecordsView({
   }, [exerciseRecordsMap]);
 
   // "New this month" records
+  const showNewThisMonth = !searchQuery.trim() && selectedMuscle === "All";
   const newThisMonth = useMemo(() => {
     return allRecords.filter((r) => r.isNewThisMonth);
   }, [allRecords]);
 
-  // Filtered by muscle group and search query
+  // Filtered by muscle group and search query (dedupes against New this month when shown)
   const filteredRecords = useMemo(() => {
     let list = allRecords;
+
+    if (showNewThisMonth && newThisMonth.length > 0) {
+      const newIds = new Set(newThisMonth.map((r) => r.exercise.id));
+      list = list.filter((r) => !newIds.has(r.exercise.id));
+    }
 
     if (selectedMuscle !== "All") {
       list = list.filter((r) => r.exercise.muscleGroup === selectedMuscle);
@@ -172,7 +178,7 @@ export function RecordsView({
 
     // Alphabetical
     return [...list].sort((a, b) => a.exercise.name.localeCompare(b.exercise.name));
-  }, [allRecords, selectedMuscle, searchQuery]);
+  }, [allRecords, selectedMuscle, searchQuery, showNewThisMonth, newThisMonth]);
 
   const muscleTabs = useMemo(() => ["All", ...MUSCLE_GROUPS], []);
 

@@ -19,6 +19,7 @@ import { FORGE } from "@/constants/design";
 import { ThemeProvider } from "@/contexts/theme-context";
 import { Screen } from "@/components/ds/screen";
 import { ScreenHeader } from "@/components/ds/screen-header";
+import { TabTourBanner } from "@/components/ds/tab-tour-banner";
 import { Q } from "@/constants/quiet";
 import { dayFor } from "@/services/forge/plan";
 import { activePlan } from "@/services/forge/settings";
@@ -224,6 +225,9 @@ export function ForgeApp() {
           accentColor={Q.accent.ember}
           context={forgeContext}
         />
+        <View style={{ paddingHorizontal: 16 }}>
+          <TabTourBanner tab="forge" accentColor={Q.accent.ember} />
+        </View>
         <View style={s.tabs}>
           <Seg
             options={TABS}

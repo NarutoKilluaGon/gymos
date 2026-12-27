@@ -13,6 +13,7 @@ import { ChevronLeft, Plus } from "lucide-react-native";
 
 import { Crossfade } from "@/components/ds/seg";
 import { LibraryList, type LibraryItem, type LibraryScopeTab } from "@/components/ds/library-list";
+import { PhaseBlockCard } from "@/components/ds/phase-block-card";
 import { ExerciseDetailView } from "@/components/ds/exercise-detail-view";
 import { MUSCLE_GROUPS, EXERCISES, type Exercise, type MuscleGroup } from "@/data/exercises";
 import { archiveCustomExercise, restoreCustomExercise } from "@/storage/repositories/forge-settings";
@@ -325,6 +326,25 @@ export function PlanView({
   return (
     <DraftScope value={drafts ?? null}>
       <View style={s.root}>
+        <PhaseBlockCard
+          domain="forge"
+          accentColor={Q.accent.ember}
+          plans={settings.plans.map((p) => ({ id: p.id, name: p.name }))}
+          activePlanId={plan?.id}
+          onActivatePlan={(planId) =>
+            void onSave((current) => ({ ...current, activePlanId: planId }))
+          }
+          onCreatePlanForBlock={async (name) => {
+            const createdPlan = newPlan(name);
+            const ok = await onSave((current) => ({
+              ...current,
+              plans: [...current.plans, createdPlan],
+              activePlanId: createdPlan.id,
+            }));
+            return ok ? createdPlan.id : null;
+          }}
+        />
+
         {/* PLAN SELECTION PILLS & EXERCISES LINK */}
         <View style={s.pills}>
           {settings.plans.map((entry) => (

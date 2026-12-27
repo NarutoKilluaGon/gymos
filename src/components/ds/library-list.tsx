@@ -221,6 +221,20 @@ export function LibraryList<T extends LibraryItem>({
         </View>
       ) : null}
 
+      {/* Primary Ink Add Button (pinned above list for instant access) */}
+      {onAddItem ? (
+        <View style={styles.footer}>
+          <Pressable
+            onPress={onAddItem}
+            style={styles.addButton}
+            accessibilityRole="button"
+            accessibilityLabel={addLabel}
+          >
+            <Text style={styles.addButtonText}>{addLabel}</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       {/* Content List */}
       <ScrollView
         style={styles.scroll}
@@ -274,20 +288,6 @@ export function LibraryList<T extends LibraryItem>({
           </View>
         ) : null}
       </ScrollView>
-
-      {/* Primary Ink Add Button */}
-      {onAddItem ? (
-        <View style={styles.footer}>
-          <Pressable
-            onPress={onAddItem}
-            style={styles.addButton}
-            accessibilityRole="button"
-            accessibilityLabel={addLabel}
-          >
-            <Text style={styles.addButtonText}>{addLabel}</Text>
-          </Pressable>
-        </View>
-      ) : null}
     </View>
   );
 }

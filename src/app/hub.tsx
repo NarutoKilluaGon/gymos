@@ -1,4 +1,4 @@
-import { Bell, BookOpen, FileDown, FolderInput, History, Info, Lock, Pill, Ruler, Scale, SlidersHorizontal, Trophy } from "lucide-react-native";
+import { Activity, Bell, BookOpen, Camera, Compass, Droplets, FileDown, FolderInput, History, Info, Lock, Pill, Ruler, Scale, SlidersHorizontal, Trophy, User } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Modal, Pressable, StyleSheet, Switch, Text, View } from "react-native";
 
@@ -16,6 +16,9 @@ import { useWeightUnit } from "@/hooks/use-weight-unit";
 import { applyReminders } from "@/services/notifications";
 import type { ReminderPrefs } from "@/storage/repositories/reminders";
 import { getPhotoLock, setPhotoLock } from "@/storage/repositories/photo-lock";
+import { getAccountMeta, type AccountMeta } from "@/storage/repositories/account";
+import { getNorthStar } from "@/storage/repositories/north-star";
+import type { NorthStar } from "@/types/gymos";
 import {
   getLengthUnit as loadLengthUnit,
   setLengthUnit as saveLengthUnit,
@@ -25,6 +28,7 @@ import {
 import { useRouter } from "expo-router";
 import { Screen } from "@/components/ds/screen";
 import { ScreenHeader } from "@/components/ds/screen-header";
+import { TabTourBanner } from "@/components/ds/tab-tour-banner";
 
 export default function HubScreen() {
   const router = useRouter();
@@ -39,10 +43,14 @@ export default function HubScreen() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [photoLock, setPhotoLockState] = useState(false);
   const [lengthUnit, setLengthUnit] = useState<LengthUnit>("in");
+  const [accountMeta, setAccountMeta] = useState<AccountMeta | null>(null);
+  const [northStar, setNorthStar] = useState<NorthStar | null>(null);
 
   useEffect(() => {
     void getPhotoLock().then(setPhotoLockState);
     void loadLengthUnit().then(setLengthUnit).catch(() => {});
+    void getAccountMeta().then(setAccountMeta).catch(() => {});
+    void getNorthStar().then(setNorthStar).catch(() => {});
   }, []);
 
   const toggleLengthUnit = async () => {
@@ -77,8 +85,72 @@ export default function HubScreen() {
     <>
       <Screen>
         <ScreenHeader module="Hub" accentColor={Q.accent.brass} />
+        <TabTourBanner tab="hub" accentColor={Q.accent.brass} />
 
         <View style={styles.list}>
+          <View style={styles.profileCard}>
+            <Text style={styles.profileName}>
+              {accountMeta?.displayName?.trim() || "GymOS Athlete"}
+            </Text>
+            <Text style={styles.profileMeta}>
+              {`Member since ${accountMeta?.createdDateKey ?? "today"}${northStar?.title ? ` · Goal: ${northStar.title}` : ""}`}
+            </Text>
+          </View>
+
+          <Text style={styles.sectionHeader}>Sections</Text>
+
+          <HubSectionRow
+            icon={User}
+            title="Body & Photos"
+            subtitle="Measurements with photo captions & comparison"
+            onPress={() => router.push("/body" as never)}
+          />
+
+          <View style={styles.divider} />
+
+          <HubSectionRow
+            icon={BookOpen}
+            title="Journal"
+            subtitle="Full daily timeline & diary notes"
+            onPress={() => router.push("/journal" as never)}
+          />
+
+          <View style={styles.divider} />
+
+          <HubSectionRow
+            icon={Droplets}
+            title="Water"
+            subtitle="Daily hydration log and undo"
+            onPress={() => router.push("/water" as never)}
+          />
+
+          <View style={styles.divider} />
+
+          <HubSectionRow
+            icon={Activity}
+            title="Cardio"
+            subtitle="Sessions merged with daily steps"
+            onPress={() => router.push("/cardio" as never)}
+          />
+
+          <View style={styles.divider} />
+
+          <HubSectionRow
+            icon={Pill}
+            title="Supplements"
+            subtitle="What you take daily"
+            onPress={() => router.push("/supplements")}
+          />
+
+          <View style={styles.divider} />
+
+          <HubSectionRow
+            icon={Compass}
+            title="Guides"
+            subtitle="30-second offline training & nutrition briefs"
+            onPress={() => router.push("/guides" as never)}
+          />
+
           <Text style={styles.sectionHeader}>Settings</Text>
           <HubSectionRow
             icon={SlidersHorizontal}
@@ -143,15 +215,6 @@ export default function HubScreen() {
           <Text style={styles.sectionHeader}>Activity & history</Text>
 
           <HubSectionRow
-            icon={BookOpen}
-            title="Journal"
-            subtitle="Your timeline of activity"
-            onPress={() => setJournalOpen(true)}
-          />
-
-          <View style={styles.divider} />
-
-          <HubSectionRow
             icon={History}
             title="Workout history"
             subtitle="Review your past sessions"
@@ -165,15 +228,6 @@ export default function HubScreen() {
             title="Personal records"
             subtitle="Your best lift for each exercise"
             onPress={() => setPrsOpen(true)}
-          />
-
-          <Text style={styles.sectionHeader}>Habits</Text>
-
-          <HubSectionRow
-            icon={Pill}
-            title="Supplements"
-            subtitle="What you take daily"
-            onPress={() => router.push("/supplements")}
           />
 
           <Text style={styles.sectionHeader}>Data & export</Text>
@@ -298,6 +352,25 @@ const styles = StyleSheet.create({
   list: {
     paddingHorizontal: 0,
     paddingBottom: 40,
+  },
+
+  profileCard: {
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: Q.color.line,
+  },
+
+  profileName: {
+    fontFamily: Q.font.displaySemiBold,
+    fontSize: 18,
+    color: Q.color.ink,
+  },
+
+  profileMeta: {
+    fontFamily: Q.font.sansRegular,
+    fontSize: 13,
+    color: Q.color.mute,
+    marginTop: 4,
   },
 
   sectionHeader: {

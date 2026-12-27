@@ -298,7 +298,14 @@ export function InsightsView({
 function Summary({ label, value }: { label: string; value: string }) {
   return (
     <View style={s.summaryItem}>
-      <Text style={s.summaryValue}>{value}</Text>
+      <Text
+        style={s.summaryValue}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.62}
+      >
+        {value}
+      </Text>
       <Text style={s.mute}>{label}</Text>
     </View>
   );
@@ -347,7 +354,7 @@ const s = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: Q.color.line,
   },
-  summaryItem: { alignItems: "flex-start", flex: 1 },
+  summaryItem: { alignItems: "flex-start", flex: 1, minWidth: 0, paddingRight: 8 },
   summaryValue: {
     fontFamily: Q.font.displayMedium,
     fontWeight: "500",

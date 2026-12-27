@@ -28,6 +28,7 @@ import { PressableScale } from "@/components/ds/pressable-scale";
 import { Font, Metric, Radius, Space, Type } from "@/constants/design";
 import { Q, alpha } from "@/constants/quiet";
 import { useTheme } from "@/contexts/theme-context";
+import { getAccountMeta } from "@/storage/repositories/account";
 import { hapticSuccess } from "@/utils/haptics";
 import { buildCatalog } from "@/services/forge/catalog";
 import { planFromTemplate } from "@/services/forge/plan";
@@ -132,8 +133,11 @@ export function OnboardingScreen({ onDone }: Props) {
 
   // Body data
   const [unit, setUnit] = useState<"kg" | "lb">("kg");
+  const [heightUnit, setHeightUnit] = useState<"cm" | "ft">("cm");
   const [weightInput, setWeightInput] = useState("70");
   const [heightInput, setHeightInput] = useState("175");
+  const [heightFeet, setHeightFeet] = useState("5");
+  const [heightInches, setHeightInches] = useState("9");
   const [ageInput, setAgeInput] = useState("26");
   const [sex, setSex] = useState<Sex>("unspecified");
   const [activityLevel, setActivityLevel] = useState<ActivityLevel>("moderate");
@@ -165,7 +169,12 @@ export function OnboardingScreen({ onDone }: Props) {
   const profile: BodyProfile = useMemo(() => {
     const rawWeight = Number(weightInput) || 70;
     const weightKg = unit === "lb" ? rawWeight * 0.453592 : rawWeight;
-    const heightCm = Number(heightInput) || 175;
+    const ft = Math.max(0, Number(heightFeet) || 0);
+    const inches = Math.max(0, Number(heightInches) || 0);
+    const heightCm =
+      heightUnit === "ft"
+        ? Math.round((ft * 12 + inches) * 2.54) || 175
+        : Number(heightInput) || 175;
     const age = Number(ageInput) || 26;
 
     return {
@@ -176,7 +185,7 @@ export function OnboardingScreen({ onDone }: Props) {
       activityLevel,
       goal,
     };
-  }, [weightInput, unit, heightInput, ageInput, sex, activityLevel, goal]);
+  }, [weightInput, unit, heightUnit, heightInput, heightFeet, heightInches, ageInput, sex, activityLevel, goal]);
 
   const rawTargets = useMemo(() => calculateTargets(profile), [profile]);
   const targets = useMemo(
@@ -254,6 +263,7 @@ export function OnboardingScreen({ onDone }: Props) {
 
       // 5. Complete Onboarding
       void hapticSuccess();
+      await getAccountMeta().catch(() => {});
       await setOnboardingComplete(true);
       onDone();
     } catch {
@@ -510,7 +520,10 @@ export function OnboardingScreen({ onDone }: Props) {
             {/* Units Toggle */}
             <View style={styles.unitToggleRow}>
               <PressableScale
-                onPress={() => setUnit("kg")}
+                onPress={() => {
+                  setUnit("kg");
+                  setHeightUnit("cm");
+                }}
                 style={[
                   styles.unitPill,
                   {
@@ -528,7 +541,10 @@ export function OnboardingScreen({ onDone }: Props) {
                 </Text>
               </PressableScale>
               <PressableScale
-                onPress={() => setUnit("lb")}
+                onPress={() => {
+                  setUnit("lb");
+                  setHeightUnit("ft");
+                }}
                 style={[
                   styles.unitPill,
                   {
@@ -542,7 +558,7 @@ export function OnboardingScreen({ onDone }: Props) {
                     { color: unit === "lb" ? theme.accInk : theme.ink },
                   ]}
                 >
-                  Imperial (lb / cm)
+                  Imperial (lb / ft-in)
                 </Text>
               </PressableScale>
             </View>
@@ -571,24 +587,85 @@ export function OnboardingScreen({ onDone }: Props) {
               </View>
 
               <View style={styles.inputCol}>
-                <Text style={[Type.eyebrow, { color: theme.mute }]}>
-                  HEIGHT (CM)
-                </Text>
-                <TextInput
-                  value={heightInput}
-                  onChangeText={setHeightInput}
-                  keyboardType="numeric"
-                  placeholder="175"
-                  placeholderTextColor={theme.mute}
-                  style={[
-                    styles.numInput,
-                    {
-                      backgroundColor: theme.card,
-                      borderColor: theme.line,
-                      color: theme.ink,
-                    },
-                  ]}
-                />
+                <PressableScale
+                  accessibilityRole="button"
+                  accessibilityLabel="Switch height unit between cm and ft-in"
+                  onPress={() => {
+                    if (heightUnit === "cm") {
+                      const cm = Number(heightInput) || 175;
+                      const totalIn = Math.round(cm / 2.54);
+                      setHeightFeet(String(Math.floor(totalIn / 12)));
+                      setHeightInches(String(totalIn % 12));
+                      setHeightUnit("ft");
+                    } else {
+                      const totalIn =
+                        (Number(heightFeet) || 0) * 12 +
+                        (Number(heightInches) || 0);
+                      if (totalIn > 0) {
+                        setHeightInput(String(Math.round(totalIn * 2.54)));
+                      }
+                      setHeightUnit("cm");
+                    }
+                  }}
+                >
+                  <Text style={[Type.eyebrow, { color: theme.acc }]}>
+                    {heightUnit === "cm" ? "HEIGHT (CM) ⇄" : "HEIGHT (FT/IN) ⇄"}
+                  </Text>
+                </PressableScale>
+                {heightUnit === "cm" ? (
+                  <TextInput
+                    value={heightInput}
+                    onChangeText={setHeightInput}
+                    keyboardType="numeric"
+                    placeholder="175"
+                    placeholderTextColor={theme.mute}
+                    style={[
+                      styles.numInput,
+                      {
+                        backgroundColor: theme.card,
+                        borderColor: theme.line,
+                        color: theme.ink,
+                      },
+                    ]}
+                  />
+                ) : (
+                  <View style={{ flexDirection: "row", gap: 6 }}>
+                    <TextInput
+                      accessibilityLabel="Height feet"
+                      value={heightFeet}
+                      onChangeText={setHeightFeet}
+                      keyboardType="number-pad"
+                      placeholder="5"
+                      placeholderTextColor={theme.mute}
+                      style={[
+                        styles.numInput,
+                        {
+                          flex: 1,
+                          backgroundColor: theme.card,
+                          borderColor: theme.line,
+                          color: theme.ink,
+                        },
+                      ]}
+                    />
+                    <TextInput
+                      accessibilityLabel="Height inches"
+                      value={heightInches}
+                      onChangeText={setHeightInches}
+                      keyboardType="number-pad"
+                      placeholder="9"
+                      placeholderTextColor={theme.mute}
+                      style={[
+                        styles.numInput,
+                        {
+                          flex: 1,
+                          backgroundColor: theme.card,
+                          borderColor: theme.line,
+                          color: theme.ink,
+                        },
+                      ]}
+                    />
+                  </View>
+                )}
               </View>
 
               <View style={styles.inputCol}>

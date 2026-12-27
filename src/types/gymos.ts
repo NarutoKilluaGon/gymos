@@ -33,6 +33,8 @@ export type WorkoutSet = {
   warmup?: boolean;
   /** Whether this set was taken to muscular failure. */
   toFailure?: boolean;
+  /** Optional Reps in Reserve (0 = failure, 1 = 1 rep left in tank, etc.). */
+  rir?: number;
 };
 
 export type CardioActivity =
@@ -131,6 +133,8 @@ export type WorkoutSession = {
   /** Last time anything was edited; drives idle-time trimming. */
   lastActivityAt?: Timestamp;
   prs?: SessionPr[];
+  /** Optional post-workout feel rating: 1=Wrecked, 2=Tough, 3=Good, 4=Energized. */
+  feel?: 1 | 2 | 3 | 4;
 };
 
 export type RoutineExercise = {

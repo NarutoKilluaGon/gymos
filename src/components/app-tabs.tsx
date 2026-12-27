@@ -27,6 +27,24 @@ export const QUIET_NAVIGATION_TABS: readonly QuietTabConfig[] = [
   { name: "hub", href: "/hub", label: "Hub", accent: Q.color.mute },
 ] as const;
 
+/**
+ * Secondary routes pushed from Home / Hub / Compass.
+ * In expo-router/ui v57, every route navigated inside <Tabs> must have a
+ * corresponding <TabTrigger> registered inside <TabList> or router.push() is
+ * silently ignored.
+ */
+const HIDDEN_TAB_ROUTES: readonly { name: string; href: string }[] = [
+  { name: "move", href: "/move" },
+  { name: "water", href: "/water" },
+  { name: "sleep", href: "/sleep" },
+  { name: "body", href: "/body" },
+  { name: "photos", href: "/photos" },
+  { name: "cardio", href: "/cardio" },
+  { name: "journal", href: "/journal" },
+  { name: "supplements", href: "/supplements" },
+  { name: "guides", href: "/guides" },
+];
+
 export default function AppTabs() {
   const insets = useSafeAreaInsets();
   const bottomInset = Math.max(insets.bottom, Platform.OS === "android" ? 8 : 0);
@@ -43,6 +61,16 @@ export default function AppTabs() {
                 label={tab.label}
                 accent={tab.accent}
               />
+            </TabTrigger>
+          ))}
+          {HIDDEN_TAB_ROUTES.map((route) => (
+            <TabTrigger
+              key={route.name}
+              name={route.name}
+              href={route.href as never}
+              style={styles.hiddenTrigger}
+            >
+              <View />
             </TabTrigger>
           ))}
         </CustomTabList>
@@ -110,6 +138,11 @@ const styles = StyleSheet.create({
   },
   slot: {
     flex: 1,
+  },
+  hiddenTrigger: {
+    display: "none",
+    width: 0,
+    height: 0,
   },
   tabListContainer: {
     width: "100%",

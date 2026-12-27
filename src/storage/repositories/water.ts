@@ -54,3 +54,43 @@ export async function getTodayWater(): Promise<number> {
     0,
   );
 }
+
+/**
+ * Undo the most recent water entry logged today (prevents misclick frustration).
+ * Returns the removed entry, or null if nothing was logged today.
+ */
+export async function removeLastWaterToday(): Promise<WaterEntry | null> {
+  return withDailyLock(async () => {
+    const activity = await readDailyActivityUnlocked(getTodayKey());
+    if (!Array.isArray(activity.water) || activity.water.length === 0) {
+      return null;
+    }
+
+    const removed = activity.water.pop() ?? null;
+    await writeDailyActivityUnlocked(activity);
+    return removed;
+  });
+}
+
+/** Remove a specific water entry by id from a given day key. */
+export async function removeWaterEntry(
+  dayKey: string,
+  entryId: string,
+): Promise<boolean> {
+  return withDailyLock(async () => {
+    const activity = await readDailyActivityUnlocked(dayKey);
+    if (!Array.isArray(activity.water)) return false;
+
+    const before = activity.water.length;
+    activity.water = activity.water.filter((e) => e.id !== entryId);
+    if (activity.water.length === before) return false;
+
+    await writeDailyActivityUnlocked(activity);
+    return true;
+  });
+}
+
+export async function getTodayWaterEntries(): Promise<WaterEntry[]> {
+  const activity = await getDailyActivity(getTodayKey());
+  return Array.isArray(activity.water) ? [...activity.water] : [];
+}

@@ -41,6 +41,7 @@ import { FOOD_DEFINITIONS } from "@/data/foods";
 import type { MealSlot } from "@/types/gymos";
 import type { DraftItem } from "@/types/nourish";
 import { getTodayKey } from "@/utils/date";
+import { validateFoodMacros } from "@/services/nourish/validation";
 import { showToast, showUndoToast } from "@/utils/toast";
 
 type Nourish = ReturnType<typeof useNourish>;
@@ -271,10 +272,23 @@ export function KitchenView({ nourish }: { nourish: Nourish }) {
     tap();
     const idx = manualModalIndex;
     const current = recipeResolutions[idx]!;
-    const cal = Number(manualKcal) || 0;
     const p = Number(manualP) || 0;
     const c = Number(manualC) || 0;
     const f = Number(manualF) || 0;
+    const cal =
+      manualKcal.trim() !== ""
+        ? Number(manualKcal) || 0
+        : Math.round(4 * p + 4 * c + 9 * f);
+    const check = validateFoodMacros({
+      calories: cal,
+      protein: p,
+      carbs: c,
+      fat: f,
+    });
+    if (!check.ok) {
+      showToast(check.error ?? "Check your numbers.", "error");
+      return;
+    }
     const qty = manualQty.trim() || current.item?.qty || "1 serving";
 
     const updatedItem: DraftItem = {
@@ -464,13 +478,32 @@ export function KitchenView({ nourish }: { nourish: Nourish }) {
   async function saveFoodAction() {
     if (foodName.trim() === "") return;
 
+    const p = Number(foodP) || 0;
+    const c = Number(foodC) || 0;
+    const f = Number(foodF) || 0;
+    const cal =
+      foodKcal.trim() !== ""
+        ? Number(foodKcal) || 0
+        : Math.round(4 * p + 4 * c + 9 * f);
+
+    const check = validateFoodMacros({
+      calories: cal,
+      protein: p,
+      carbs: c,
+      fat: f,
+    });
+    if (!check.ok) {
+      showToast(check.error ?? "Check your numbers.", "error");
+      return;
+    }
+
     const ok = await actions.createSavedFood(
       foodName.trim(),
       {
-        calories: Number(foodKcal) || 0,
-        protein: Number(foodP) || 0,
-        carbs: Number(foodC) || 0,
-        fat: Number(foodF) || 0,
+        calories: cal,
+        protein: p,
+        carbs: c,
+        fat: f,
       },
       undefined,
       { qty: foodPortion.trim() || "1 serving" },
@@ -669,10 +702,7 @@ export function KitchenView({ nourish }: { nourish: Nourish }) {
         <LibraryList
           accentColor={Q.accent.sage}
           items={libraryItems}
-          scopeTabs={[
-            { id: "all", label: "All" },
-            { id: "saved", label: "Saved" },
-          ]}
+          scopeTabs={[]}
           selectedScope={foodScope}
           onSelectScope={setFoodScope}
           searchPlaceholder="Search foods..."

@@ -23,12 +23,12 @@ import type { JournalEntry } from "@/types/gymos";
 
 const MAX_CHARS = 500;
 
-const MOODS: { value: JournalEntry["mood"]; label: string; emoji: string }[] = [
-  { value: "great", label: "Great", emoji: "😄" },
-  { value: "good", label: "Good", emoji: "🙂" },
-  { value: "okay", label: "Okay", emoji: "😐" },
-  { value: "tired", label: "Tired", emoji: "😴" },
-  { value: "rough", label: "Rough", emoji: "😞" },
+const MOODS: { value: JournalEntry["mood"]; label: string }[] = [
+  { value: "great", label: "Great" },
+  { value: "good", label: "Good" },
+  { value: "okay", label: "Okay" },
+  { value: "tired", label: "Tired" },
+  { value: "rough", label: "Rough" },
 ];
 
 type JournalSheetProps = {
@@ -139,7 +139,6 @@ export function JournalSheet({
                   accessibilityLabel={m.label}
                   accessibilityState={{ selected: mood === m.value }}
                 >
-                  <Text style={styles.moodEmoji}>{m.emoji}</Text>
                   <Text style={styles.moodText}>{m.label}</Text>
                 </Pressable>
               ))}

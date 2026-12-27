@@ -44,7 +44,10 @@ export type EventType =
   | "steps.recorded"
   | "photo.added"
   | "photo.deleted"
-  | "module.toggled";
+  | "module.toggled"
+  | "phase.created"
+  | "phase.ended"
+  | "readiness.logged";
 
 /**
  * Typed payload for each event variant.
@@ -212,6 +215,23 @@ export type EventPayload = {
   "module.toggled": {
     moduleId: string;
     enabled: boolean;
+  };
+  "phase.created": {
+    phaseId: ID;
+    domain: "forge" | "nourish";
+    title: string;
+    startDate: string;
+    endDate: string;
+  };
+  "phase.ended": {
+    phaseId: ID;
+    domain: "forge" | "nourish";
+    status: "completed" | "endedEarly";
+  };
+  "readiness.logged": {
+    date: string;
+    level: "low" | "steady" | "charged";
+    tag?: string;
   };
 };
 

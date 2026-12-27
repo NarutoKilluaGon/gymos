@@ -242,11 +242,17 @@ describe("TodayView Phase B UI Integration", () => {
     expect(setFeelMock).toHaveBeenCalled();
   });
 
-  it("renders satiety text links with selected state", () => {
-    const { findByLabel } = renderTodayView({
+  it("collapses satiety links into a chip when rated and re-expands on tap", () => {
+    const { findByLabel, press } = renderTodayView({
       feel: { m1: 2 },
     });
 
+    // Collapsed by default once a rating exists
+    expect(findByLabel("Feeling: Good. Tap to change").length).toBe(1);
+    expect(findByLabel("Very light").length).toBe(0);
+
+    // Tapping the collapsed chip re-expands all 5 options
+    press("Feeling: Good. Tap to change");
     expect(findByLabel("Very light").length).toBe(1);
     expect(findByLabel("Good").length).toBe(1);
     expect(findByLabel("Stuffed").length).toBe(1);

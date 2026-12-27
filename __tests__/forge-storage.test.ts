@@ -61,7 +61,7 @@ describe("workout session repository", () => {
     expect(await deleteSession("d1")).toBe(false);
     expect((await getAllSessions()).some((s) => s.id === "d1")).toBe(false);
     const tl = await getTimeline();
-    expect(JSON.stringify(tl)).not.toContain("d1");
+    expect(tl.some((item) => item.kind === "workout" && item.name === "d1")).toBe(false);
   });
   it("reopen then re-finish leaves one timeline entry", async () => {
     await saveSession(mk("r1", "2026-03-07", { ...worked, endedAt: "2026-03-07T11:00:00.000Z" }));

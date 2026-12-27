@@ -37,18 +37,59 @@ export function sessionSetProgress(session: WorkoutSession): { value: number; ta
 export const setWeightKg = (set: WorkoutSet): number =>
   toKg(set.weight ?? 0, set.unit ?? "kg");
 
-/** Total load moved, kg. Bodyweight exercises add body weight (never below
+const FLOOR_CORE_PATTERNS = [
+  "crunch",
+  "sit-up",
+  "situp",
+  "sit up",
+  "plank",
+  "leg raise",
+  "knee raise",
+  "flutter kick",
+  "russian twist",
+  "ab wheel",
+  "dead bug",
+  "bird dog",
+  "bicycle",
+  "v-up",
+  "hollow hold",
+  "mountain climber",
+];
+
+const PARTIAL_BW_PATTERNS = [
+  "push-up",
+  "pushup",
+  "push up",
+  "inverted row",
+  "pike push",
+];
+
+/**
+ * Approximate fraction of body weight actually moved during a bodyweight
+ * exercise. Prevents floor-core lifts like Crunch from inflating volume with
+ * 100% of body weight (e.g. 61 kg × 10 reps = 610 kg).
+ */
+export function bodyweightFactorForExercise(name?: string): number {
+  if (!name) return 1;
+  const lower = name.toLowerCase();
+  if (FLOOR_CORE_PATTERNS.some((p) => lower.includes(p))) return 0;
+  if (PARTIAL_BW_PATTERNS.some((p) => lower.includes(p))) return 0.65;
+  return 1;
+}
+
+/** Total load moved, kg. Bodyweight exercises add scaled body weight (never below
  *  zero, so a heavily assisted set can't go negative). */
 export function loadKg(
   session: Pick<WorkoutSession, "bodyweightKg">,
-  exercise: Pick<WorkoutExercise, "bodyweight">,
+  exercise: Pick<WorkoutExercise, "bodyweight"> & { name?: string },
   set: WorkoutSet,
 ): number {
   const extra = setWeightKg(set);
 
-  return exercise.bodyweight
-    ? Math.max(0, (session.bodyweightKg || DEFAULT_BODYWEIGHT_KG) + extra)
-    : extra;
+  if (!exercise.bodyweight) return extra;
+  const factor = bodyweightFactorForExercise(exercise.name);
+  const bw = (session.bodyweightKg || DEFAULT_BODYWEIGHT_KG) * factor;
+  return Math.max(0, bw + extra);
 }
 
 /** Epley estimated-1RM style score; reps alone when there is no load. */

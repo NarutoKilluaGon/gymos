@@ -33,6 +33,8 @@ type ExerciseCardProps = {
   onToggleDone: (setIndex: number) => void;
   progressionSuggestion?: { suggestedWeight: number; unit: string; text: string } | null;
   onApplyProgression?: (weight: number) => void;
+  /** Persistent form/setup cue remembered across sessions. */
+  pinnedCue?: string;
 };
 
 export function ExerciseCard({
@@ -54,6 +56,7 @@ export function ExerciseCard({
   onToggleDone,
   progressionSuggestion,
   onApplyProgression,
+  pinnedCue,
 }: ExerciseCardProps) {
   // Format the "Last" line with shared set group notation:
   // e.g., "Last · 3 × 20 @ 35 kg" or "Last · 35 kg × 20, 30 kg × 12"
@@ -114,6 +117,13 @@ export function ExerciseCard({
       <Text style={styles.lastLine} numberOfLines={1}>
         {lastLine}
       </Text>
+
+      {/* Persistent pinned cue (every session) */}
+      {pinnedCue ? (
+        <Text style={styles.lastLine} numberOfLines={2}>
+          {`Cue · ${pinnedCue}`}
+        </Text>
+      ) : null}
 
       {/* Target reps line if set */}
       {exercise.repTarget ? (

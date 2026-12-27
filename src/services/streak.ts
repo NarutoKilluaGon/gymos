@@ -9,6 +9,7 @@ import { addDaysToKey, toDateKey } from "@/utils/date";
 import type { Plan } from "@/types/forge";
 import { getForgeSettings } from "@/storage/repositories/forge-settings";
 import { activePlan as getActivePlan } from "@/services/forge/settings";
+import { peekAccountMeta } from "@/storage/repositories/account";
 
 export type Streak = {
   days: number;
@@ -98,15 +99,18 @@ export function computeStreak(
   cardio: CardioMap,
   now: Date,
   activePlan?: Plan | null,
+  accountCreatedKey?: string,
 ): Streak {
   const todayKey = toDateKey(now);
 
-  const activeOn = (dateKey: string): boolean =>
-    isActive(
+  const activeOn = (dateKey: string): boolean => {
+    if (accountCreatedKey && dateKey < accountCreatedKey) return false;
+    return isActive(
       all[dateKey],
       mealDateKeys.has(dateKey),
       hasCardioOn(cardio, dateKey),
     );
+  };
 
   const usedGraceWeeks = new Set<string>();
 
@@ -162,11 +166,12 @@ export function computeStreak(
  * injectable for tests.
  */
 export async function getStreak(now?: Date, includeWeek = false): Promise<Streak> {
-  const [all, mealDateKeys, cardio, forgeSettings] = await Promise.all([
+  const [all, mealDateKeys, cardio, forgeSettings, accountMeta] = await Promise.all([
     getAllDailyActivities(),
     getMealDateKeys(),
     getCardioMap(),
     getForgeSettings().catch(() => null),
+    peekAccountMeta().catch(() => null),
   ]);
 
   const plan = forgeSettings ? getActivePlan(forgeSettings) : null;
@@ -174,7 +179,14 @@ export async function getStreak(now?: Date, includeWeek = false): Promise<Streak
   // Read the clock after the data arrives, once: the day the data was
   // read in is the day the streak is judged against.
   const clock = now ?? new Date();
-  const result = computeStreak(all, mealDateKeys, cardio, clock, plan);
+  const result = computeStreak(
+    all,
+    mealDateKeys,
+    cardio,
+    clock,
+    plan,
+    accountMeta?.createdDateKey,
+  );
   if (!includeWeek) return result;
 
   const today = toDateKey(clock);

@@ -14,6 +14,9 @@ import { Q } from "@/constants/quiet";
 import { dismissFindingAction } from "@/services/compass/state";
 import { getCompassFindings } from "@/services/compass/engine";
 import { computeCompassStats } from "@/services/compass/stats";
+import { computeTrainingArchetype } from "@/services/compass/archetype";
+import { TabTourBanner } from "@/components/ds/tab-tour-banner";
+import { sessionVolumeKg } from "@/services/forge/load";
 import { buildEraComparison, extractChangeMarkers } from "@/services/compass/markers";
 import type {
   ChangeMarker,
@@ -392,6 +395,7 @@ export default function CompassScreen() {
       </View>
 
       {/* 2. Headline / goal card */}
+      <TabTourBanner tab="compass" accentColor={Q.accent.brass} />
       <View style={styles.headlineSection}>
         <View style={styles.headlineTitleRow}>
           <Text style={styles.headlineTitle}>
@@ -501,6 +505,86 @@ export default function CompassScreen() {
             })}
           </View>
         </View>
+
+        {context ? (
+          (() => {
+            const archetype = computeTrainingArchetype(context);
+            // Cross-domain visual comparisons (Sleep vs Volume, Hydration vs Volume)
+            const shortSleepVol: number[] = [];
+            const fullSleepVol: number[] = [];
+            const lowWaterVol: number[] = [];
+            const highWaterVol: number[] = [];
+            for (const s of context.sessions) {
+              if (!s.endedAt || !s.date) continue;
+              const vol = sessionVolumeKg(s);
+              if (vol <= 0) continue;
+              const act = context.dailyActivities[s.date];
+              const sleepHrs = (act?.sleep ?? []).reduce((sum, sl) => {
+                if (!sl.endedAt) return sum;
+                return sum + (new Date(sl.endedAt).getTime() - new Date(sl.startedAt).getTime()) / 3_600_000;
+              }, 0);
+              if (sleepHrs > 0) {
+                if (sleepHrs < 6.5) shortSleepVol.push(vol);
+                else if (sleepHrs >= 7.5) fullSleepVol.push(vol);
+              }
+              const waterMl = (act?.water ?? []).reduce((sum, w) => sum + (w.amountMl ?? 0), 0);
+              if (waterMl > 0) {
+                if (waterMl < 1800) lowWaterVol.push(vol);
+                else if (waterMl >= 2500) highWaterVol.push(vol);
+              }
+            }
+            const avg = (arr: number[]) => (arr.length ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : 0);
+            const hasSleepPair = shortSleepVol.length >= 2 && fullSleepVol.length >= 2;
+            const hasWaterPair = lowWaterVol.length >= 2 && highWaterVol.length >= 2;
+            const shortAvg = avg(shortSleepVol);
+            const fullAvg = avg(fullSleepVol);
+            const lowWAvg = avg(lowWaterVol);
+            const highWAvg = avg(highWaterVol);
+            const maxS = Math.max(1, shortAvg, fullAvg);
+            const maxW = Math.max(1, lowWAvg, highWAvg);
+
+            return (
+              <View style={{ paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: Q.color.line, marginBottom: 8, gap: 10 }}>
+                <View>
+                  <Text style={{ fontFamily: Q.font.sansRegular, fontSize: 12, color: Q.color.mute }}>
+                    {`Pattern · ${archetype.label}`}
+                  </Text>
+                  <Text style={{ fontFamily: Q.font.sansRegular, fontSize: 14, color: Q.color.ink, marginTop: 4, lineHeight: 20 }}>
+                    {archetype.summary}
+                  </Text>
+                </View>
+
+                {hasSleepPair ? (
+                  <View style={{ gap: 4 }}>
+                    <Text style={{ fontFamily: Q.font.sansRegular, fontSize: 12, color: Q.color.mute }}>
+                      {`Sleep vs volume (<6.5h: ${shortAvg} kg · 7.5h+: ${fullAvg} kg)`}
+                    </Text>
+                    <View style={{ height: 4, backgroundColor: Q.color.line, borderRadius: 2 }}>
+                      <View style={{ height: 4, width: `${Math.round((shortAvg / maxS) * 100)}%`, backgroundColor: Q.accent.orchid, borderRadius: 2, opacity: 0.5 }} />
+                    </View>
+                    <View style={{ height: 4, backgroundColor: Q.color.line, borderRadius: 2 }}>
+                      <View style={{ height: 4, width: `${Math.round((fullAvg / maxS) * 100)}%`, backgroundColor: Q.accent.orchid, borderRadius: 2 }} />
+                    </View>
+                  </View>
+                ) : null}
+
+                {hasWaterPair ? (
+                  <View style={{ gap: 4 }}>
+                    <Text style={{ fontFamily: Q.font.sansRegular, fontSize: 12, color: Q.color.mute }}>
+                      {`Hydration vs volume (<1.8L: ${lowWAvg} kg · 2.5L+: ${highWAvg} kg)`}
+                    </Text>
+                    <View style={{ height: 4, backgroundColor: Q.color.line, borderRadius: 2 }}>
+                      <View style={{ height: 4, width: `${Math.round((lowWAvg / maxW) * 100)}%`, backgroundColor: Q.accent.cyan, borderRadius: 2, opacity: 0.5 }} />
+                    </View>
+                    <View style={{ height: 4, backgroundColor: Q.color.line, borderRadius: 2 }}>
+                      <View style={{ height: 4, width: `${Math.round((highWAvg / maxW) * 100)}%`, backgroundColor: Q.accent.cyan, borderRadius: 2 }} />
+                    </View>
+                  </View>
+                ) : null}
+              </View>
+            );
+          })()
+        ) : null}
 
         {periodStats ? (
           <View style={styles.numbersTable}>

@@ -42,12 +42,15 @@ export function NumberField({
   value,
   placeholder,
   decimal,
+  max,
   label,
   onCommit,
 }: {
   value: number | undefined;
   placeholder: string;
   decimal?: boolean;
+  /** Optional safety ceiling; values above this are clamped on commit. */
+  max?: number;
   label: string;
   onCommit: (next: number) => void;
 }) {
@@ -55,12 +58,14 @@ export function NumberField({
   const draftRef = useRef<string | null>(null);
   const onCommitRef = useRef(onCommit);
   const decimalRef = useRef(decimal);
+  const maxRef = useRef(max);
   const registry = useContext(DraftContext);
   const shown = draft ?? (value ? String(round1(value)) : "");
 
   useEffect(() => {
     onCommitRef.current = onCommit;
     decimalRef.current = decimal;
+    maxRef.current = max;
   });
 
   const commit = useCallback(() => {
@@ -76,7 +81,13 @@ export function NumberField({
     if (text.trim() === "") {
       onCommitRef.current(0);
     } else if (Number.isFinite(parsed)) {
-      onCommitRef.current(decimalRef.current ? parsed : Math.max(0, Math.round(parsed)));
+      const cap = maxRef.current;
+      const bounded = cap !== undefined && parsed > cap ? cap : parsed;
+      onCommitRef.current(
+        decimalRef.current
+          ? bounded
+          : Math.max(0, Math.round(bounded)),
+      );
     }
   }, []);
 

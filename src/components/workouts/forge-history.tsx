@@ -16,7 +16,7 @@ import {
   X,
 } from "lucide-react-native";
 
-import { CalendarSheet } from "@/components/workouts/forge-sheets";
+import { CalendarSheet, ConfirmSheet } from "@/components/workouts/forge-sheets";
 import { WeekStrip } from "@/components/ds/week-strip";
 import { RecordsView } from "@/components/workouts/records-view";
 import { Bar, FCard, Label, Pill, Seg, tap } from "@/components/workouts/forge-ui";
@@ -73,6 +73,7 @@ export function HistoryView({
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState("");
   const [displayLimit, setDisplayLimit] = useState(30);
+  const [pendingDelete, setPendingDelete] = useState<WorkoutSession | null>(null);
 
   const plan = activePlan(data.settings) ?? undefined;
   const completed = useMemo(
@@ -270,6 +271,13 @@ export function HistoryView({
 
   const handleDeleteWorkout = (session: WorkoutSession) => {
     if (!onDelete) return;
+    setPendingDelete(session);
+  };
+
+  const confirmDeleteWorkout = () => {
+    if (!onDelete || !pendingDelete) return;
+    const session = pendingDelete;
+    setPendingDelete(null);
     void onDelete(session.id).then((ok) => {
       if (ok) {
         showUndoToast({
@@ -735,6 +743,19 @@ export function HistoryView({
           }}
         />
       ) : null}
+      {/* DELETE CONFIRMATION SHEET */}
+      <ConfirmSheet
+        visible={pendingDelete !== null}
+        onClose={() => setPendingDelete(null)}
+        title="Delete workout?"
+        body={
+          pendingDelete
+            ? `Remove "${displayName(pendingDelete.name)}" from your history? You can undo right after.`
+            : ""
+        }
+        confirmLabel="Delete workout"
+        onConfirm={confirmDeleteWorkout}
+      />
     </View>
   );
 }

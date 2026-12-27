@@ -91,6 +91,7 @@ export function SetRow({
               ? "Taken to failure"
               : "Tap to mark as warm-up"
         }
+        accessibilityHint="Long press to remove"
         onPress={() => {
           void hapticLight();
           onToggleWarmup();
@@ -109,7 +110,13 @@ export function SetRow({
             !set.warmup && effectiveFailure && styles.badgeFailureText,
           ]}
         >
-          {set.warmup ? "W" : effectiveFailure ? "F" : String(workSetNumber)}
+          {set.warmup
+            ? "W"
+            : effectiveFailure
+              ? "F"
+              : set.rir !== undefined
+                ? `R${set.rir}`
+                : String(workSetNumber)}
         </Text>
       </Pressable>
 
@@ -118,6 +125,7 @@ export function SetRow({
         <NumberField
           label={`Set ${setIndex + 1} weight`}
           decimal
+          max={unit === "lb" ? 1100 : 500}
           value={set.weight}
           placeholder={weightPlaceholder}
           onCommit={onWeightCommit}
@@ -128,6 +136,7 @@ export function SetRow({
       <View style={styles.inputWrap}>
         <NumberField
           label={`Set ${setIndex + 1} ${isTimed ? "seconds" : "reps"}`}
+          max={isTimed ? 3600 : 200}
           value={set.reps}
           placeholder={repsPlaceholder}
           onCommit={onRepsCommit}

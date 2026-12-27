@@ -7,6 +7,7 @@ import { N, NRadius } from "@/constants/nourish-theme";
 import { clock, parseClock, type FoodLogger } from "@/hooks/use-food-logger";
 import { FoodItemCard } from "@/components/nutrition/food-item-card";
 import { slotForTime } from "@/services/nourish/slots";
+import { validateFoodMacros } from "@/services/nourish/validation";
 import { MEAL_SLOTS, type Meal, type MealSlot } from "@/types/gymos";
 import type { DraftItem } from "@/types/nourish";
 import { useReducedMotion } from "@/utils/motion";
@@ -126,7 +127,11 @@ export function ReviewSheet({ logger }: { logger: FoodLogger }) {
     ? stagedSegments.some((s) => s.status === "failed")
     : false;
 
-  const isSaveDisabled = hasEstimating || hasFailed || items.length === 0 || !timeOk;
+  const invalidItem = items.find((i) => !validateFoodMacros(i).ok);
+  const invalidCheck = invalidItem ? validateFoodMacros(invalidItem) : null;
+
+  const isSaveDisabled =
+    hasEstimating || hasFailed || items.length === 0 || !timeOk || Boolean(invalidItem);
 
   let title = "Check before saving";
   if (review?.isColdStart) {
@@ -232,6 +237,11 @@ export function ReviewSheet({ logger }: { logger: FoodLogger }) {
       <Text style={s.total}>
         {Math.round(calories)} kcal · {Math.round(protein)}g protein
       </Text>
+      {invalidCheck?.error ? (
+        <Text style={s.error}>
+          {invalidItem?.name}: {invalidCheck.error}
+        </Text>
+      ) : null}
       <Label>Meal</Label>
       <SlotPicker
         value={review?.slot ?? "Snacks"}
@@ -334,12 +344,36 @@ function ManualForm({
   const timeOk = !at || parseClock(at) !== null;
   const values = [kcal, p, c, f].map(num);
   const invalid = values.some((v) => Number.isNaN(v));
-  const protein = values[1] ?? 0;
-  const carbs = values[2] ?? 0;
-  const fat = values[3] ?? 0;
-  const calories = values[0] ?? Math.round(4 * protein + 4 * carbs + 9 * fat);
+  const rawKcal = values[0];
+  const rawP = values[1];
+  const rawC = values[2];
+  const rawF = values[3];
+  const hasAnyMacro = rawP !== null || rawC !== null || rawF !== null;
+  const canEstimateMacrosFromKcal =
+    rawKcal !== null && rawKcal > 0 && !Number.isNaN(rawKcal) && !hasAnyMacro;
+  const protein = rawP ?? 0;
+  const carbs = rawC ?? 0;
+  const fat = rawF ?? 0;
+  const calories = rawKcal ?? Math.round(4 * protein + 4 * carbs + 9 * fat);
+
+  const estimateBalancedMacros = () => {
+    if (rawKcal === null || rawKcal <= 0 || Number.isNaN(rawKcal)) return;
+    // Balanced 30% protein / 45% carbs / 25% fat estimate
+    setP(String(Math.round((rawKcal * 0.3) / 4)));
+    setC(String(Math.round((rawKcal * 0.45) / 4)));
+    setF(String(Math.round((rawKcal * 0.25) / 9)));
+  };
+  const macroCheck =
+    !invalid && values.some((v) => v !== null)
+      ? validateFoodMacros({ calories, protein, carbs, fat })
+      : null;
   const hasNumbers = values.some((v) => v !== null);
-  const ok = name.trim().length > 0 && hasNumbers && !invalid && timeOk;
+  const ok =
+    name.trim().length > 0 &&
+    hasNumbers &&
+    !invalid &&
+    timeOk &&
+    (macroCheck ? macroCheck.ok : true);
 
   return (
     <View>
@@ -406,17 +440,38 @@ function ManualForm({
         </View>
       </View>
       <Text style={s.helper}>
-        Calories are filled in from macros if you leave them blank
+        {values[0] === null && (protein > 0 || carbs > 0 || fat > 0)
+          ? `Auto-calculated: ${calories.toLocaleString()} kcal (4·P + 4·C + 9·F)`
+          : canEstimateMacrosFromKcal
+            ? "Leave macros blank or tap below to estimate a balanced 30P / 45C / 25F split."
+            : "Calories are filled in from macros if you leave them blank"}
       </Text>
-      {touched && !ok ? (
+      {canEstimateMacrosFromKcal ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Estimate macros from calories"
+          onPress={estimateBalancedMacros}
+          style={{ alignSelf: "flex-start", marginBottom: 8 }}
+        >
+          <Text style={[s.helper, { color: N.acc }]}>
+            Estimate macros from {Math.round(rawKcal)} kcal ›
+          </Text>
+        </Pressable>
+      ) : null}
+      {macroCheck?.warning ? (
+        <Text style={s.helper}>{macroCheck.warning}</Text>
+      ) : null}
+      {(touched || (macroCheck && !macroCheck.ok)) && !ok ? (
         <Text style={s.error}>
           {name.trim() === ""
             ? "Add a food name."
             : invalid
               ? "Numbers only, zero or more."
-              : !hasNumbers
-                ? "Add at least one number."
-                : "Use HH:MM, like 13:30"}
+              : macroCheck && !macroCheck.ok
+                ? macroCheck.error
+                : !hasNumbers
+                  ? "Add at least one number."
+                  : "Use HH:MM, like 13:30"}
         </Text>
       ) : null}
       <Label>Meal</Label>

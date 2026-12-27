@@ -290,6 +290,8 @@ export async function scheduleRestTimerNotification(
   }
 }
 
+import { planDailyNudges, type NudgeInput, type PlannedNudge } from "@/services/nudges";
+
 /** Cancel any active rest timer notification */
 export async function cancelRestTimerNotification(): Promise<void> {
   if (!Notifications) {
@@ -301,5 +303,51 @@ export async function cancelRestTimerNotification(): Promise<void> {
   } catch {
     // Non-fatal
   }
+}
+
+const SMART_NUDGE_IDS = [
+  "nudge-streak-grace",
+  "nudge-protein-gap",
+  "nudge-workout-target",
+  "nudge-weigh-in",
+] as const;
+
+/**
+ * Deterministically evaluates and schedules up to 2 local smart nudges,
+ * respecting quiet hours (default 22:00-08:00). Never sends more than 2/day.
+ */
+export async function scheduleSmartNudges(
+  input: NudgeInput,
+): Promise<PlannedNudge[]> {
+  const planned = planDailyNudges(input);
+  if (!(await loadModule()) || !Notifications) return planned;
+
+  try {
+    for (const id of SMART_NUDGE_IDS) {
+      await Notifications.cancelScheduledNotificationAsync(id).catch(() => {});
+    }
+
+    for (let i = 0; i < planned.length; i++) {
+      const nudge = planned[i]!;
+      await Notifications.scheduleNotificationAsync({
+        identifier: nudge.id,
+        content: {
+          title: nudge.title,
+          body: nudge.body,
+          data: { route: nudge.route, kind: nudge.kind },
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+          seconds: 60 + i * 3600,
+          repeats: false,
+          channelId: CHANNEL_ID,
+        },
+      });
+    }
+  } catch {
+    // Non-fatal
+  }
+
+  return planned;
 }
 
