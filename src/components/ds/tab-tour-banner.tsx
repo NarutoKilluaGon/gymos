@@ -15,7 +15,7 @@ const TOUR_COPY: Record<TourTabKey, { title: string; body: string }> = {
   },
   home: {
     title: "Your daily hub",
-    body: "Check your streak, energy, steps, water (with undo), and North Star in one calm screen.",
+    body: "Check your energy, steps, water (with undo), and North Star in one calm screen.",
   },
   forge: {
     title: "Forge training",

@@ -2,7 +2,6 @@ import * as Haptics from "expo-haptics";
 import {
   Droplets,
   Dumbbell,
-  Flame,
   Compass,
   Moon,
   Pill,
@@ -63,12 +62,6 @@ const ROWS: {
     name: "Water",
     description: "Hydrate every few hours",
     Icon: Droplets,
-  },
-  {
-    kind: "streak",
-    name: "Streak",
-    description: "Stay consistent daily",
-    Icon: Flame,
   },
   {
     kind: "weeklyReview",

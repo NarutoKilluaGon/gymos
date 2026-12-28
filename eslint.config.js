@@ -5,7 +5,7 @@ const expoConfig = require("eslint-config-expo/flat");
 module.exports = defineConfig([
   expoConfig,
   {
-    ignores: ["dist/*"],
+    ignores: ["dist/**", "output/**", "tmp/**"],
     rules: {
       "react-hooks/refs": "off",
     },

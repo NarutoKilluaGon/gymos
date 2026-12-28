@@ -81,6 +81,7 @@ export function Sheet({
               backgroundColor: theme.bg,
               borderColor: theme.line,
               maxHeight: maxPaneHeight,
+              height: scroll ? maxPaneHeight : undefined,
               paddingBottom: (insets.bottom || 0) + 16,
             },
             style,

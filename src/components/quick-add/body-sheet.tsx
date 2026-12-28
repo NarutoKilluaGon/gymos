@@ -592,6 +592,15 @@ export function BodySheet({
                       </Pressable>
 
                       <Pressable
+                        onPress={() => handlePickPhoto(false)}
+                        hitSlop={8}
+                        accessibilityRole="button"
+                        accessibilityLabel="Choose another photo"
+                      >
+                        <Text style={styles.previewActionText}>Choose another</Text>
+                      </Pressable>
+
+                      <Pressable
                         onPress={() => setPhotoUri(null)}
                         hitSlop={8}
                         accessibilityRole="button"

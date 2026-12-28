@@ -1,9 +1,8 @@
+import { Sheet } from "@/components/ds/sheet";
 import React, { useCallback, useState } from "react";
 import {
   Alert,
-  Modal,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -509,19 +508,7 @@ export default function SupplementsScreen() {
         )}
       </View>
 
-      {/* Add Modal */}
-      <Modal
-        visible={showAddModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowAddModal(false)}
-      >
-        <Pressable
-          style={styles.modalOverlay}
-          onPress={() => setShowAddModal(false)}
-        >
-          <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
-            <Text style={styles.modalTitle}>Add Supplement</Text>
+      <Sheet visible={showAddModal} onClose={() => setShowAddModal(false)} title="Add supplement">
             <TextInput
               value={addName}
               onChangeText={setAddName}
@@ -571,24 +558,9 @@ export default function SupplementsScreen() {
             >
               <Text style={styles.primaryInkButtonText}>Add</Text>
             </Pressable>
-          </Pressable>
-        </Pressable>
-      </Modal>
+      </Sheet>
 
-      {/* Detail / Edit Modal */}
-      <Modal
-        visible={showDetailModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowDetailModal(false)}
-      >
-        <Pressable
-          style={styles.modalOverlay}
-          onPress={() => setShowDetailModal(false)}
-        >
-          <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <Text style={styles.modalTitle}>Edit Supplement</Text>
+      <Sheet visible={showDetailModal} onClose={() => setShowDetailModal(false)} title="Edit supplement">
               <TextInput
                 value={editName}
                 onChangeText={setEditName}
@@ -699,10 +671,7 @@ export default function SupplementsScreen() {
               >
                 <Text style={styles.primaryInkButtonText}>Save</Text>
               </Pressable>
-            </ScrollView>
-          </Pressable>
-        </Pressable>
-      </Modal>
+      </Sheet>
     </ModulePage>
   );
 }

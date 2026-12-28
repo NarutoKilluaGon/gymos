@@ -171,8 +171,8 @@ describe("nudges", () => {
       todayActive: false,
     });
     expect(evening.length).toBe(2);
-    expect(evening[0]!.kind).toBe("streak_grace");
-    expect(evening[1]!.kind).toBe("protein_gap");
+    expect(evening[0]!.kind).toBe("protein_gap");
+    expect(evening[1]!.kind).toBe("workout_target");
   });
 });
 
@@ -235,7 +235,7 @@ describe("compass 20 rules & archetype", () => {
 
     const audit = checkPriorityMuscleAudit(
       baseCtx({
-        northStar: { title: "Bigger chest", createdAt: "2026-12-01", updatedAt: "2026-12-01" },
+        northStar: { title: "Bigger chest", why: "", lastChangedAt: "2026-12-01" },
         sessions: [1, 2, 3, 4, 5, 6].map((d) =>
           makeSession(`l${d}`, `2026-12-1${d}`, 60, "Back Squat"),
         ),
@@ -271,12 +271,12 @@ describe("compass 20 rules & archetype", () => {
         makeSession("sf3", "2026-12-11", 71),
       ],
       dailyActivities: {
-        "2026-12-01": { date: "2026-12-01", water: [{ id: "w1", amountMl: 1000, timestamp: "" }], workouts: [], sleep: [{ id: "sl1", startedAt: "2026-12-01T01:00:00Z", endedAt: "2026-12-01T06:00:00Z" }], measurements: [], journal: [] },
-        "2026-12-03": { date: "2026-12-03", water: [{ id: "w2", amountMl: 1000, timestamp: "" }], workouts: [], sleep: [{ id: "sl2", startedAt: "2026-12-03T01:00:00Z", endedAt: "2026-12-03T06:00:00Z" }], measurements: [], journal: [] },
-        "2026-12-05": { date: "2026-12-05", water: [{ id: "w3", amountMl: 1000, timestamp: "" }], workouts: [], sleep: [{ id: "sl3", startedAt: "2026-12-05T01:00:00Z", endedAt: "2026-12-05T06:00:00Z" }], measurements: [], journal: [] },
-        "2026-12-07": { date: "2026-12-07", water: [{ id: "w4", amountMl: 3000, timestamp: "" }], workouts: [], sleep: [{ id: "sl4", startedAt: "2026-12-07T00:00:00Z", endedAt: "2026-12-07T08:30:00Z" }], measurements: [], journal: [] },
-        "2026-12-09": { date: "2026-12-09", water: [{ id: "w5", amountMl: 3000, timestamp: "" }], workouts: [], sleep: [{ id: "sl5", startedAt: "2026-12-09T00:00:00Z", endedAt: "2026-12-09T08:30:00Z" }], measurements: [], journal: [] },
-        "2026-12-11": { date: "2026-12-11", water: [{ id: "w6", amountMl: 3000, timestamp: "" }], workouts: [], sleep: [{ id: "sl6", startedAt: "2026-12-11T00:00:00Z", endedAt: "2026-12-11T08:30:00Z" }], measurements: [], journal: [] },
+        "2026-12-01": { date: "2026-12-01", water: [{ id: "w1", amountMl: 1000, timestamp: "" }], workouts: [], meals: [], sleep: [{ id: "sl1", startedAt: "2026-12-01T01:00:00Z", endedAt: "2026-12-01T06:00:00Z" }], measurements: [], journal: [] },
+        "2026-12-03": { date: "2026-12-03", water: [{ id: "w2", amountMl: 1000, timestamp: "" }], workouts: [], meals: [], sleep: [{ id: "sl2", startedAt: "2026-12-03T01:00:00Z", endedAt: "2026-12-03T06:00:00Z" }], measurements: [], journal: [] },
+        "2026-12-05": { date: "2026-12-05", water: [{ id: "w3", amountMl: 1000, timestamp: "" }], workouts: [], meals: [], sleep: [{ id: "sl3", startedAt: "2026-12-05T01:00:00Z", endedAt: "2026-12-05T06:00:00Z" }], measurements: [], journal: [] },
+        "2026-12-07": { date: "2026-12-07", water: [{ id: "w4", amountMl: 3000, timestamp: "" }], workouts: [], meals: [], sleep: [{ id: "sl4", startedAt: "2026-12-07T00:00:00Z", endedAt: "2026-12-07T08:30:00Z" }], measurements: [], journal: [] },
+        "2026-12-09": { date: "2026-12-09", water: [{ id: "w5", amountMl: 3000, timestamp: "" }], workouts: [], meals: [], sleep: [{ id: "sl5", startedAt: "2026-12-09T00:00:00Z", endedAt: "2026-12-09T08:30:00Z" }], measurements: [], journal: [] },
+        "2026-12-11": { date: "2026-12-11", water: [{ id: "w6", amountMl: 3000, timestamp: "" }], workouts: [], meals: [], sleep: [{ id: "sl6", startedAt: "2026-12-11T00:00:00Z", endedAt: "2026-12-11T08:30:00Z" }], measurements: [], journal: [] },
       },
     });
     expect(checkSleepStrengthDelta(sleepCtx)?.ruleId).toBe("sleep-strength-delta");
@@ -306,8 +306,8 @@ describe("season wrap & offline guides", () => {
     const wrap = buildSeasonWrap({
       sessions: [makeSession("w1", "2026-12-10", 60, "Bench Press")],
       photos: [
-        { id: "p1", uri: "file://a.jpg", date: "2026-11-01", kind: "check-in", createdAt: "2026-11-01T10:00:00Z" },
-        { id: "p2", uri: "file://b.jpg", date: "2026-12-20", kind: "check-in", createdAt: "2026-12-20T10:00:00Z" },
+        { id: "p1", uri: "file://a.jpg", date: "2026-11-01", timestamp: "2026-11-01T10:00:00Z", kind: "front" },
+        { id: "p2", uri: "file://b.jpg", date: "2026-12-20", timestamp: "2026-12-20T10:00:00Z", kind: "front" },
       ],
       fromDate: "2026-10-01",
       toDate: "2026-12-23",

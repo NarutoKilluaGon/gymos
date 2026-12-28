@@ -68,7 +68,6 @@ const mockUi: {
     steps: number;
     supplementsTaken: number;
   };
-  todayActive?: boolean;
 } = {};
 
 jest.mock("@/components/dashboard/workout-card", () => ({
@@ -82,13 +81,6 @@ jest.mock("@/components/dashboard/workout-card", () => ({
 jest.mock("@/components/dashboard/daily-targets-card", () => ({
   DailyTargetsCard: (props: NonNullable<typeof mockUi.targets>) => {
     mockUi.targets = props;
-
-    return null;
-  },
-}));
-jest.mock("@/components/dashboard/streak-card", () => ({
-  StreakCard: (props: { todayActive: boolean }) => {
-    mockUi.todayActive = props.todayActive;
 
     return null;
   },
@@ -223,7 +215,6 @@ beforeEach(async () => {
   mockUi.workout = undefined;
   mockUi.plannedDay = undefined;
   mockUi.targets = undefined;
-  mockUi.todayActive = undefined;
   mockGate.water = undefined;
   appStateHandler = undefined;
   appStateSpy = jest.spyOn(AppState, "addEventListener").mockImplementation(((
@@ -255,7 +246,6 @@ describe("Home reloads its date-dependent data across the day boundary", () => {
       steps: 6000,
       supplementsTaken: 2,
     });
-    expect(mockUi.todayActive).toBe(true);
     expect(getDailyMacroTotals).toHaveBeenLastCalledWith("2026-10-04");
 
     await tick(31_000); // past midnight
@@ -269,7 +259,6 @@ describe("Home reloads its date-dependent data across the day boundary", () => {
       steps: 400,
       supplementsTaken: 0,
     });
-    expect(mockUi.todayActive).toBe(false);
     expect(getDailyMacroTotals).toHaveBeenLastCalledWith("2026-10-05");
   });
 

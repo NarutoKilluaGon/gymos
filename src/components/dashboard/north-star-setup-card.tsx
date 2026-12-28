@@ -1,9 +1,7 @@
-import { Star, X } from "lucide-react-native";
+import { Sheet } from "@/components/ds/sheet";
+import { Star } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import {
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,6 +12,7 @@ import {
 
 import { GymCard } from "@/components/ui/gym-card";
 import { GymColors, Radius, Spacing, Typography } from "@/constants/theme";
+import { isMeasurementDate } from "@/services/measurement-values";
 import { Q } from "@/constants/quiet";
 import { deriveGoalType, saveNorthStar } from "@/storage/repositories/north-star";
 import { getLatestMeasurement } from "@/storage/repositories/measurements";
@@ -97,6 +96,11 @@ function NorthStarForm({ initial, onSaved }: FormProps) {
   const [title, setTitle] = useState(initial?.title ?? "");
   const [why, setWhy] = useState(initial?.why ?? "");
   const [tracking, setTracking] = useState(Boolean(initial?.metric));
+  const [structuredKind, setStructuredKind] = useState<"lift" | "custom" | null>(initial?.structuredMetric?.kind === "measurement" ? null : initial?.structuredMetric?.kind ?? null);
+  const [structuredKey, setStructuredKey] = useState(initial?.structuredMetric?.key ?? "");
+  const [structuredUnit, setStructuredUnit] = useState(initial?.structuredMetric?.unit ?? "kg");
+  const [structuredTarget, setStructuredTarget] = useState(String(initial?.structuredMetric?.targetValue ?? ""));
+  const [by, setBy] = useState(initial?.by ?? "");
   const [metric, setMetric] = useState<TrackableMetric>(
     (initial?.metric as TrackableMetric) ?? "weight",
   );
@@ -148,7 +152,7 @@ function NorthStarForm({ initial, onSaved }: FormProps) {
 
     getLatestMeasurement(metric)
       .then((latest) => {
-        if (!cancelled) setBaseline(latest?.value ?? null);
+        if (!cancelled) setBaseline(initial?.metric === metric && initial.baseline !== undefined ? initial.baseline : latest?.value ?? null);
       })
       .catch(() => {
         if (!cancelled) setBaseline(null);
@@ -160,7 +164,7 @@ function NorthStarForm({ initial, onSaved }: FormProps) {
     return () => {
       cancelled = true;
     };
-  }, [tracking, metric]);
+  }, [tracking, metric, initial?.metric, initial?.baseline]);
 
   const unit = unitForMetric(metric, weightUnit, lengthUnit);
 
@@ -170,6 +174,7 @@ function NorthStarForm({ initial, onSaved }: FormProps) {
       current.trim() ? current : `Feel good about ${example.title.toLowerCase()}`,
     );
     setTracking(true);
+    setStructuredKind(null);
     setMetric(example.metric);
     setBaselineLoaded(false);
     setDirection(example.direction);
@@ -194,6 +199,10 @@ function NorthStarForm({ initial, onSaved }: FormProps) {
       }
     }
 
+    if (by && !isMeasurementDate(by)) { setError("Use a valid date in YYYY-MM-DD format."); return; }
+    if (structuredKind && (!structuredKey.trim() || !structuredUnit.trim() || !Number.isFinite(Number(structuredTarget)) || Number(structuredTarget) <= 0)) {
+      setError("Add a metric, unit and target above zero."); return;
+    }
     setSaving(true);
     setError(null);
 
@@ -202,6 +211,8 @@ function NorthStarForm({ initial, onSaved }: FormProps) {
         title: trimmedTitle,
         why: why.trim(),
         lastChangedAt: new Date().toISOString(),
+        ...(by ? { by } : {}),
+        ...(structuredKind ? { structuredMetric: { kind: structuredKind, key: structuredKey.trim(), unit: structuredUnit.trim(), targetValue: Number(structuredTarget) } } : {}),
         ...(tracking
           ? {
               metric,
@@ -268,6 +279,7 @@ function NorthStarForm({ initial, onSaved }: FormProps) {
           accessibilityState={{ selected: tracking }}
           onPress={() => {
             setTracking(true);
+    setStructuredKind(null);
             setBaselineLoaded(false);
           }}
           style={[styles.chip, tracking && styles.chipSelected]}
@@ -283,6 +295,7 @@ function NorthStarForm({ initial, onSaved }: FormProps) {
           accessibilityState={{ selected: !tracking }}
           onPress={() => {
             setTracking(false);
+            setStructuredKind(null);
             setError(null);
           }}
           style={[styles.chip, !tracking && styles.chipSelected]}
@@ -387,6 +400,19 @@ function NorthStarForm({ initial, onSaved }: FormProps) {
           ) : null}
         </>
       ) : null}
+
+      <View style={styles.chipRow}>
+        {(["lift", "custom"] as const).map((kind) => <Pressable key={kind} accessibilityRole="button" accessibilityLabel={`Track ${kind}`} style={styles.chip} onPress={() => { setTracking(false); setStructuredKind(kind); }}>
+          <Text style={styles.chipText}>{kind === "lift" ? "Lift" : "Custom metric"}</Text>
+        </Pressable>)}
+      </View>
+      {structuredKind ? <>
+        <TextInput accessibilityLabel="Metric name or lift" placeholder="Metric name or lift" value={structuredKey} onChangeText={setStructuredKey} style={styles.input} />
+        <TextInput accessibilityLabel="Metric target" placeholder="Target" value={structuredTarget} onChangeText={setStructuredTarget} keyboardType="decimal-pad" style={styles.input} />
+        <TextInput accessibilityLabel="Metric unit" placeholder="Unit" value={structuredUnit} onChangeText={setStructuredUnit} style={styles.input} />
+      </> : null}
+      <Text style={styles.inputLabel}>By date (optional)</Text>
+      <TextInput accessibilityLabel="By date" placeholder="YYYY-MM-DD" value={by} onChangeText={setBy} style={styles.input} />
 
       <Text style={styles.inputLabel}>Why does this matter? (optional)</Text>
 
@@ -516,42 +542,9 @@ function NorthStarSheet({
   onClose: () => void;
 }) {
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-    >
-      <KeyboardAvoidingView
-        style={styles.modal}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        <Pressable style={styles.backdrop} onPress={onClose} />
-
-        <View style={styles.sheet}>
-          <View style={styles.header}>
-            <Text style={styles.sheetTitle}>
-              {initial ? "Your North Star" : "Set your North Star"}
-            </Text>
-
-            <Pressable
-              onPress={onClose}
-              style={styles.closeButton}
-              accessibilityRole="button"
-              accessibilityLabel="Close North Star"
-            >
-              <X size={22} color={GymColors.text.secondary} />
-            </Pressable>
-          </View>
-
-          {/* Mounted only while open, so every open starts from the stored
-              goal instead of the last unsaved draft. */}
-          {visible ? (
-            <NorthStarForm initial={initial ?? null} onSaved={onSaved} />
-          ) : null}
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+    <Sheet visible={visible} onClose={onClose} title={initial ? "Your North Star" : "Set your North Star"} scroll={false}>
+      {visible ? <NorthStarForm initial={initial ?? null} onSaved={onSaved} /> : null}
+    </Sheet>
   );
 }
 

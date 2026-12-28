@@ -158,16 +158,10 @@ export function JournalTimeline({ onClose }: JournalTimelineProps) {
   const scrollRef = useRef<ScrollView>(null);
   const composerRef = useRef<TextInput>(null);
 
-  const loadTimeline = useCallback(async () => {
-    try {
-      const data = await getTimeline();
-      setItems(data);
-    } catch {
-      showToast("Couldn't load journal");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const loadTimeline = useCallback(() => getTimeline()
+    .then(setItems)
+    .catch(() => showToast("Couldn't load journal"))
+    .finally(() => setLoading(false)), []);
 
   useEffect(() => {
     void loadTimeline();

@@ -94,15 +94,10 @@ export function PhaseBlockCard({
   // Forge plan choice: "new" creates a dedicated plan; "default" keeps activePlanId; otherwise planId
   const [planChoice, setPlanChoice] = useState<string>("new");
 
-  const load = useCallback(async () => {
-    try {
-      const active = await getActivePhase(domain);
-      setPhase(active);
-      onPhaseChanged?.(active);
-    } catch {
-      setPhase(null);
-    }
-  }, [domain, onPhaseChanged]);
+  const load = useCallback(() => getActivePhase(domain).then((active) => {
+    setPhase(active);
+    onPhaseChanged?.(active);
+  }).catch(() => setPhase(null)), [domain, onPhaseChanged]);
 
   useEffect(() => {
     void load();

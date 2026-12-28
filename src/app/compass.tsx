@@ -1,8 +1,9 @@
+import { Screen } from "@/components/ds/screen";
+import { northStarProgress } from "@/services/north-star-progress";
 import { compareMeasurements, measurementTime, measurementValueIn } from "@/services/measurement-values";
 import React, { useCallback, useState } from "react";
 import {
   Pressable,
-  ScrollView,
   Share,
   StyleSheet,
   Text,
@@ -116,7 +117,7 @@ export default function CompassScreen() {
 
   const handleShareWeek = async () => {
     const findingText = findings[0] ? `\nFinding: ${findings[0].sentence}` : "";
-    const message = `GymOS · Compass (This week)\nSessions: ${periodStats?.sessions.formatted ?? "0"}\nVolume: ${periodStats?.volume.formatted ?? "0"}${findingText}`;
+    const message = `GymOS · Compass (This week)\nSessions: ${periodStats?.sessions.formatted ?? "—"}\nVolume: ${periodStats?.volume.formatted ?? "—"}${findingText}`;
     try {
       await Share.share({
         message,
@@ -185,7 +186,7 @@ export default function CompassScreen() {
 
   if (isEmpty) {
     return (
-      <View style={styles.root}>
+      <Screen style={styles.root} contentContainerStyle={styles.content}>
         <View style={styles.header}>
           <Text style={styles.headerTitle}>Compass</Text>
           <Text style={styles.headerSubtitle}>This week</Text>
@@ -195,7 +196,7 @@ export default function CompassScreen() {
             Compass starts working after a few days of logging.
           </Text>
         </View>
-      </View>
+      </Screen>
     );
   }
 
@@ -248,22 +249,6 @@ export default function CompassScreen() {
       };
     })
     .filter((row) => row.points.length > 0);
-
-  if (bodyRows.length === 0) {
-    return (
-      <View style={styles.root}>
-        <View style={styles.header}>
-          <Text style={styles.headerTitle}>Compass</Text>
-          <Text style={styles.headerSubtitle}>This week</Text>
-        </View>
-        <View style={styles.emptyContainer}>
-          <Text style={styles.emptyText}>
-            Compass starts working after a few days of logging.
-          </Text>
-        </View>
-      </View>
-    );
-  }
 
   const periodStats: CompassPeriodStats | null = context
     ? computeCompassStats(context, period)
@@ -384,7 +369,7 @@ export default function CompassScreen() {
   const latestPhotoDate = progressPhotosOnly[0]?.date || null;
 
   return (
-    <ScrollView style={styles.root} contentContainerStyle={styles.content}>
+    <Screen style={styles.root} contentContainerStyle={styles.content}>
       {/* 1. Header */}
       <View style={styles.header}>
         <View>
@@ -403,24 +388,23 @@ export default function CompassScreen() {
 
       {/* 2. Headline / goal card */}
       <TabTourBanner tab="compass" accentColor={Q.accent.brass} />
-      <View style={styles.headlineSection}>
+      <Pressable
+        style={styles.headlineSection}
+        accessibilityRole="button"
+        accessibilityLabel={context?.northStar ? "Edit North Star goal" : "Set your North Star"}
+        onPress={() => setGoalEditorVisible(true)}
+      >
         <View style={styles.headlineTitleRow}>
           <Text style={styles.headlineTitle}>
             {context?.northStar?.title
-              ? context.northStar.title
+              ? northStarProgress(context.northStar, measurements)?.headline ?? context.northStar.title
               : "Set your North Star"}
           </Text>
           {context?.northStar ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Edit goal"
-              onPress={() => setGoalEditorVisible(true)}
-              hitSlop={8}
-            >
-              <Text style={styles.actionText}>Edit</Text>
-            </Pressable>
+            <Text style={styles.actionText}>Edit</Text>
           ) : null}
         </View>
+        {northStar ? <Text style={styles.headlineMeta}>{northStar.title}</Text> : null}
         <Text style={styles.headlineSentence}>{headlineSentence}</Text>
         {northStar?.baseline !== undefined && northStar?.targetValue !== undefined ? (
           <Text style={styles.headlineMeta}>
@@ -444,7 +428,7 @@ export default function CompassScreen() {
             <View style={styles.progressTick} />
           </View>
         ) : null}
-      </View>
+      </Pressable>
 
       {/* 3. Actions (findings, top 3 with evidence and one action) */}
       {findings.length > 0 ? (
@@ -1105,7 +1089,7 @@ export default function CompassScreen() {
         onMeasurementSaved={() => void loadData()}
         onPhotoSaved={() => void loadData()}
       />
-    </ScrollView>
+    </Screen>
   );
 }
 

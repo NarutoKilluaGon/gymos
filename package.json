@@ -59,6 +59,7 @@
     "build:prod": "eas build --profile production"
   },
   "jest": {
+    "roots": ["<rootDir>/__tests__", "<rootDir>/src"],
     "preset": "jest-expo",
     "setupFilesAfterEnv": [
       "<rootDir>/jest.setup.ts"

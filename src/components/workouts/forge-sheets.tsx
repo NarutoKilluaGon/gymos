@@ -1,3 +1,4 @@
+import { Image } from "expo-image";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AccessibilityInfo,
@@ -574,6 +575,7 @@ export function SummarySheet({
   const isReduced = useRef(process.env.NODE_ENV === "test");
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [photoId, setPhotoId] = useState<string | null>(null);
+  const [savingPhoto, setSavingPhoto] = useState(false);
   const [feelExpanded, setFeelExpanded] = useState(false);
 
   const handleClose = () => {
@@ -630,22 +632,23 @@ export function SummarySheet({
       });
       if (!result.canceled && result.assets?.[0]?.uri) {
         const uri = result.assets[0].uri;
-        if (sessionId) {
-          const photo = await addProgressPhoto({
-            uri,
-            kind: "workout",
-            sessionId,
-            date: getTodayKey(),
-          });
-          setPhotoId(photo.id);
-        }
         setPhotoUri(uri);
-        if (onPhotoAdded) onPhotoAdded(uri);
-        showToast("Photo attached", "success");
       }
     } catch {
       showToast("Couldn't add photo");
     }
+  };
+
+  const handleSavePhoto = async () => {
+    if (!photoUri || !sessionId || savingPhoto) return;
+    setSavingPhoto(true);
+    try {
+      const photo = await addProgressPhoto({ uri: photoUri, kind: "workout", sessionId, date: getTodayKey() });
+      setPhotoId(photo.id);
+      onPhotoAdded?.(photoUri);
+      showToast("Photo attached", "success");
+    } catch { showToast("Couldn't add photo"); }
+    finally { setSavingPhoto(false); }
   };
 
   const handleRemovePhoto = async () => {
@@ -736,10 +739,12 @@ export function SummarySheet({
       ) : null}
       <View style={{ marginTop: 16, alignItems: "center" }}>
         {photoUri ? (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-            <Text style={{ fontFamily: Q.font.sansMedium, fontSize: 13, color: Q.color.ink }}>
-              Photo added
-            </Text>
+          <View style={{ alignSelf: "stretch", gap: 12 }}>
+            <Image source={{ uri: photoUri }} style={{ width: "100%", height: 220 }} contentFit="contain" accessibilityLabel="Selected workout photo preview" />
+            {!photoId ? <>
+              <Button label="Choose another" onPress={handleAddPhoto} />
+              <Button label={savingPhoto ? "Saving…" : "Save photo"} onPress={handleSavePhoto} disabled={savingPhoto} />
+            </> : <Text style={{ color: Q.color.mute }}>Photo added</Text>}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Remove photo"
@@ -1691,7 +1696,7 @@ export function CalendarSheet({
 
   return (
     <Sheet visible={visible} onClose={onClose} title="Workout Calendar">
-      {/* Month streak / count summary */}
+      {/* Month activity summary */}
       <View style={s.calStatsRow}>
         <View style={s.calStat}>
           <Text style={s.calStatVal}>{stats.workoutsThisMonth}</Text>
@@ -1702,8 +1707,8 @@ export function CalendarSheet({
           <Text style={s.calStatLabel}>Cardio</Text>
         </View>
         <View style={s.calStat}>
-          <Text style={s.calStatVal}>{stats.activeStreakDays}d</Text>
-          <Text style={s.calStatLabel}>Streak</Text>
+          <Text style={s.calStatVal}>{stats.workoutsThisMonth + stats.cardioThisMonth}</Text>
+          <Text style={s.calStatLabel}>Active days</Text>
         </View>
       </View>
 

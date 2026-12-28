@@ -29,7 +29,7 @@ export function computeCompassStats(
   const currentSessions = ctx.sessions.filter((s) => {
     if (!s.endedAt) return false;
     const d = s.date || (s.startedAt ? s.startedAt.slice(0, 10) : "");
-    return isAll ? true : d >= currentCutoffStr;
+    return d <= ctx.today && (isAll || d >= currentCutoffStr);
   });
 
   const previousSessions = isAll
@@ -77,6 +77,7 @@ export function computeCompassStats(
   let prevDaysOnTarget = 0;
 
   for (const [dateKey, act] of Object.entries(ctx.dailyActivities)) {
+    if (dateKey > ctx.today) continue;
     const isCurrent = isAll || dateKey >= currentCutoffStr;
     const isPrevious = !isAll && dateKey >= previousCutoffStr && dateKey < currentCutoffStr;
 
@@ -124,16 +125,17 @@ export function computeCompassStats(
       }
     }
 
-    // Steps from ctx.steps
-    const stepsVal = ctx.steps[dateKey];
-    if (typeof stepsVal === "number" && stepsVal > 0) {
-      if (isCurrent) {
-        curStepsSum += stepsVal;
-        curStepsDays++;
-      } else if (isPrevious) {
-        prevStepsSum += stepsVal;
-        prevStepsDays++;
-      }
+  }
+
+  // Steps have their own store: a steps-only day need not have a daily blob.
+  for (const [dateKey, stepsVal] of Object.entries(ctx.steps)) {
+    if (dateKey > ctx.today || !Number.isFinite(stepsVal) || stepsVal < 0) continue;
+    if (isAll || dateKey >= currentCutoffStr) {
+      curStepsSum += stepsVal;
+      curStepsDays++;
+    } else if (dateKey >= previousCutoffStr) {
+      prevStepsSum += stepsVal;
+      prevStepsDays++;
     }
   }
 
@@ -221,6 +223,23 @@ export function computeCompassStats(
       : formatDiff(curAdherencePct, prevAdherencePct, periodLabel, true, "%"),
     n: curProteinDays,
   };
+
+  const samples: [CompassMetricDiff, number, number][] = [
+    [sessionsDiff, curSessCount, prevSessCount],
+    [volumeDiff, curSessCount, prevSessCount],
+    [gymTimeDiff, curSessCount, prevSessCount],
+    [avgLengthDiff, curSessCount, prevSessCount],
+    [proteinDiff, curProteinDays, prevProteinDays],
+    [sleepDiff, curSleepDays, prevSleepDays],
+    [stepsDiff, curStepsDays, prevStepsDays],
+    [onTargetDiff, curProteinDays, prevProteinDays],
+    [calorieAdherenceDiff, curProteinDays, prevProteinDays],
+  ];
+  for (const [metric, currentN, previousN] of samples) {
+    metric.n = currentN;
+    if (currentN === 0) metric.formatted = "—";
+    if (currentN === 0 || (!isAll && previousN === 0)) metric.diffText = "";
+  }
 
   return {
     sessions: sessionsDiff,

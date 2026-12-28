@@ -20,7 +20,6 @@ export type ReminderKind =
   | "workout"
   | "meals"
   | "water"
-  | "streak"
   | "weeklyReview"
   | "sleep"
   | "supplements";
@@ -29,7 +28,6 @@ export const REMINDER_KINDS: ReminderKind[] = [
   "workout",
   "meals",
   "water",
-  "streak",
   "weeklyReview",
   "sleep",
   "supplements",
@@ -52,10 +50,6 @@ const CONTENT: Record<ReminderKind, { title: string; body: string }> = {
   water: {
     title: "Drink water",
     body: "Hydration is key. Log a glass.",
-  },
-  streak: {
-    title: "Keep the streak alive",
-    body: "Log something today to stay consistent.",
   },
   weeklyReview: {
     title: "Your week in review",
@@ -164,7 +158,7 @@ function dailyTrigger(
 }
 
 async function scheduleDaily(
-  kind: "workout" | "meals" | "streak" | "sleep" | "supplements",
+  kind: "workout" | "meals" | "sleep" | "supplements",
   config: ReminderConfig,
 ): Promise<void> {
   if (!config.enabled || !Notifications) return;
@@ -240,7 +234,6 @@ export async function applyReminders(
   await Promise.all([
     scheduleDaily("workout", prefs.workout),
     scheduleDaily("meals", prefs.meals),
-    scheduleDaily("streak", prefs.streak),
     scheduleWater(prefs.water),
     scheduleWeeklyReview(prefs.weeklyReview),
     prefs.sleep ? scheduleDaily("sleep", prefs.sleep) : Promise.resolve(),
@@ -306,7 +299,6 @@ export async function cancelRestTimerNotification(): Promise<void> {
 }
 
 const SMART_NUDGE_IDS = [
-  "nudge-streak-grace",
   "nudge-protein-gap",
   "nudge-workout-target",
   "nudge-weigh-in",
@@ -350,4 +342,3 @@ export async function scheduleSmartNudges(
 
   return planned;
 }
-

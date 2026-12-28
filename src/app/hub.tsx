@@ -192,7 +192,7 @@ export default function HubScreen() {
           <HubSectionRow
             icon={Bell}
             title="Reminders"
-            subtitle="Workout, meals, water, streak nudges"
+            subtitle="Workout, meals, and water reminders"
             onPress={() => setRemindersOpen(true)}
           />
 

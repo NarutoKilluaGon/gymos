@@ -1,3 +1,5 @@
+import { northStarProgress } from "@/services/north-star-progress";
+import { getMeasurements } from "@/storage/repositories/measurements";
 import { router, useFocusEffect } from "expo-router";
 import {
   Star,
@@ -19,7 +21,6 @@ import {
   NorthStarEditorSheet,
   NorthStarSetupCard,
 } from "@/components/dashboard/north-star-setup-card";
-import { StreakCard } from "@/components/dashboard/streak-card";
 import { SupplementLogSheet } from "@/components/dashboard/supplement-log-sheet";
 import { WorkoutCard } from "@/components/dashboard/workout-card";
 import { ModuleRow } from "@/components/ds/module-row";
@@ -81,6 +82,7 @@ import type {
   JournalEntry,
   Meal,
   NorthStar,
+  Measurement,
   SleepSession,
   WorkoutSession,
 } from "@/types/gymos";
@@ -137,6 +139,7 @@ export default function HomeScreen() {
   const [foodSheetOpen, setFoodSheetOpen] = useState(false);
   const [homeRevision, setHomeRevision] = useState(0);
   const [water, setWater] = useState(DEFAULT_WATER);
+  const [goalReadings, setGoalReadings] = useState<Measurement[]>([]);
   const [northStar, setNorthStar] = useState<NorthStar | null>(null);
   const [activeWorkout, setActiveWorkout] =
     useState<WorkoutSession | undefined>();
@@ -192,6 +195,11 @@ export default function HomeScreen() {
 
         await load(getTodayWater, (totalWaterMl) => setWater(totalWaterMl / 1000));
         await load(getNorthStar, setNorthStar);
+        await load(
+          () => (typeof getMeasurements === "function" ? getMeasurements() : Promise.resolve([])),
+          setGoalReadings,
+        );
+        await load(() => getStreak(undefined, true), setStreak);
         await load(getActiveSession, (active) => setActiveWorkout(active ?? undefined));
         await load(
           () => getDailyMacroTotals(todayKey),
@@ -224,7 +232,6 @@ export default function HomeScreen() {
           });
         }
         await load(getTodaySteps, setSteps);
-        await load(() => getStreak(undefined, true), setStreak);
         await load(getChecklistDismissed, setChecklistDismissedState);
         await load(getNourishSettings, (settings) => {
           setProteinTarget(settings.protein);
@@ -377,7 +384,13 @@ export default function HomeScreen() {
 
   // Day index for week strip (0 = Mon, 6 = Sun)
   const todayDayOfWeek = (new Date().getDay() + 6) % 7;
-  const completedDays = streak.loggedWeekDays ?? (streak.todayActive ? [todayDayOfWeek] : []);
+  const weekStart = addDaysToKey(todayKey, -todayDayOfWeek);
+  const completedDays = streak.loggedWeekDays ?? allSessionsList
+    .filter((session) => Boolean(session.endedAt) && session.date)
+    .map((session) => session.date!)
+    .filter((date, index, dates) => dates.indexOf(date) === index)
+    .map((date) => Math.round((new Date(`${date}T12:00:00`).getTime() - new Date(`${weekStart}T12:00:00`).getTime()) / 86_400_000))
+    .filter((index) => index >= 0 && index <= 6);
 
   const totalSleepMinutes = sleep.reduce((sum, s) => {
     if (s.endedAt === undefined) return sum;
@@ -504,7 +517,7 @@ export default function HomeScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* 1. Header (Greeting + Streak) */}
+        {/* 1. Header */}
         <View style={styles.headerRow}>
           <Greeting />
 
@@ -512,11 +525,6 @@ export default function HomeScreen() {
             {isOffline && (
               <Text style={styles.offlineText}>Offline</Text>
             )}
-            <StreakCard
-              streak={streak.days}
-              todayActive={streak.todayActive}
-              compact
-            />
           </View>
         </View>
 
@@ -734,7 +742,8 @@ export default function HomeScreen() {
                 <Text style={styles.northStarEditHint}>Edit</Text>
               </View>
 
-              <Text style={styles.northStarGoal}>{northStar.title}</Text>
+              <Text style={styles.northStarGoal}>{northStarProgress(northStar, goalReadings)?.headline ?? northStar.title}</Text>
+              {northStarProgress(northStar, goalReadings) ? <Text style={styles.northStarEditHint}>{northStarProgress(northStar, goalReadings)?.detail}</Text> : null}
               {northStar.why ? (
                 <Text style={styles.summarySentence} numberOfLines={2}>
                   {northStar.why}
@@ -829,7 +838,7 @@ export default function HomeScreen() {
         visible={bodySheetOpen}
         weightUnit={weightUnit}
         onClose={() => setBodySheetOpen(false)}
-        onMeasurementSaved={() => void refreshLoggedDays()}
+        onMeasurementSaved={() => { void refreshLoggedDays(); void getMeasurements().then(setGoalReadings); }}
       />
 
       <SleepSheet

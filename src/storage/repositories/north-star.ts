@@ -138,6 +138,7 @@ export function normalizeNorthStar(raw: unknown): NorthStar | null {
     title,
     why,
     lastChangedAt,
+    ...(typeof n.by === "string" && /^\d{4}-\d{2}-\d{2}$/.test(n.by) ? { by: n.by } : {}),
     ...(goalType ? { goalType } : {}),
     ...(metric ? { metric } : {}),
     ...(targetValue !== undefined ? { targetValue } : {}),

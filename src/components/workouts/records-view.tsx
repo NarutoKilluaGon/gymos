@@ -1,3 +1,5 @@
+import { exerciseDisplayName } from "@/services/exercise-display-name";
+import { buildCatalog } from "@/services/forge/catalog";
 import React, { useMemo, useState } from "react";
 import {
   Pressable,
@@ -9,7 +11,7 @@ import {
 } from "react-native";
 import { ChevronLeft, Search, X } from "lucide-react-native";
 import { Q } from "@/constants/quiet";
-import { EXERCISES, MUSCLE_GROUPS, type Exercise } from "@/data/exercises";
+import { MUSCLE_GROUPS, type Exercise } from "@/data/exercises";
 import type { WorkoutSession } from "@/types/gymos";
 import { round1, type WeightUnit } from "@/services/forge/load";
 import { ExerciseDetailView } from "@/components/ds/exercise-detail-view";
@@ -37,7 +39,7 @@ type ExerciseRecords = {
 
 export function RecordsView({
   sessions,
-  catalog = EXERCISES,
+  catalog = buildCatalog(),
   unit,
   onBack,
   onSelectExercise,
@@ -69,7 +71,7 @@ export function RecordsView({
           catalog.find((c) => c.id === ex.exerciseId) ??
           catalog.find((c) => c.name.toLowerCase() === ex.name.toLowerCase()) ?? {
             id: ex.exerciseId,
-            name: ex.name,
+            name: exerciseDisplayName(ex.exerciseId, ex.name),
             muscleGroup: "Chest",
             bodyweight: false,
           };
@@ -616,7 +618,7 @@ export function getRecentRecords(
         if (st.completed && !st.warmup && st.weight && st.weight > 0) {
           records.push({
             exerciseId: ex.exerciseId,
-            exerciseName: ex.name,
+            exerciseName: exerciseDisplayName(ex.exerciseId, ex.name),
             weight: st.weight,
             reps: st.reps,
             unit: st.unit || "lb",

@@ -393,6 +393,8 @@ export type NorthStar = {
   targetValue?: number;
   unit?: MeasurementUnit;
   structuredMetric?: StructuredNorthStarMetric;
+  /** Optional local target date. Older goals have no deadline. */
+  by?: string;
   /** The reading the goal started from, captured when it was saved. Progress
    *  is measured from here, so a goal set mid-journey does not read as 0 %. */
   baseline?: number;

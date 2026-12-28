@@ -28,7 +28,7 @@ export const Q = {
   },
 
   accent: {
-    brass: "#C9A25A", // Home, Hub, streaks, badges, primary CTA on Home
+    brass: "#C9A25A", // Home, Hub, badges, primary CTA on Home
     ember: "#F0A04B", // Forge / Workouts, active workout CTA, timer, set pills
     sage: "#8CC5A2", // Nourish / Nutrition, logged meals, calorie progress
     periwinkle: "#93A9F2", // Move / Steps

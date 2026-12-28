@@ -9,8 +9,7 @@
 export type NudgeKind =
   | "protein_gap"
   | "workout_target"
-  | "weigh_in"
-  | "streak_grace";
+  | "weigh_in";
 
 export type PlannedNudge = {
   id: string;
@@ -31,8 +30,9 @@ export type NudgeInput = {
   workoutsLast7Days: number;
   plannedWorkoutsPerWeek: number;
   daysSinceLastWeighIn: number | null;
-  streakDays: number;
-  todayActive: boolean;
+  /** Legacy inputs retained for callers while streak nudges stay disabled. */
+  streakDays?: number;
+  todayActive?: boolean;
   /** How many nudges have already fired today. */
   sentTodayCount?: number;
 };
@@ -60,19 +60,7 @@ export function planDailyNudges(input: NudgeInput): PlannedNudge[] {
 
   const candidates: PlannedNudge[] = [];
 
-  // 1. Streak grace (evening nudge if user has an active streak & nothing logged yet)
-  if (input.streakDays >= 3 && !input.todayActive && input.hour >= 18) {
-    candidates.push({
-      id: "nudge-streak-grace",
-      kind: "streak_grace",
-      title: `Keep your ${input.streakDays}-day streak going`,
-      body: "A quick water, meal, or mobility log counts for today.",
-      route: "/",
-      priority: 90,
-    });
-  }
-
-  // 2. Protein gap (late afternoon/evening when food is logged but protein lags)
+  // 1. Protein gap (late afternoon/evening when food is logged but protein lags)
   const proteinRemaining = Math.round(input.proteinTargetG - input.proteinEatenG);
   if (
     input.hour >= 16 &&
@@ -90,7 +78,7 @@ export function planDailyNudges(input: NudgeInput): PlannedNudge[] {
     });
   }
 
-  // 3. Weekly workout target check
+  // 2. Weekly workout target check
   if (
     input.plannedWorkoutsPerWeek > 0 &&
     input.workoutsLast7Days < input.plannedWorkoutsPerWeek &&
@@ -108,7 +96,7 @@ export function planDailyNudges(input: NudgeInput): PlannedNudge[] {
     });
   }
 
-  // 4. Weigh-in cadence (morning window when last weigh-in >= 4 days ago)
+  // 3. Weigh-in cadence (morning window when last weigh-in >= 4 days ago)
   if (
     input.hour >= 7 &&
     input.hour <= 11 &&
