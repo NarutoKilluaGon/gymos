@@ -1,4 +1,4 @@
-import { Activity, Bell, BookOpen, Camera, Compass, Droplets, FileDown, FolderInput, History, Info, Lock, Pill, Ruler, Scale, SlidersHorizontal, Trophy, User } from "lucide-react-native";
+import { Activity, Bell, Compass, Droplets, FileDown, FolderInput, Info, Lock, Pill, Ruler, Scale, SlidersHorizontal, User } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Modal, Pressable, StyleSheet, Switch, Text, View } from "react-native";
 
@@ -7,10 +7,7 @@ import { ExportSheet } from "@/components/hub/export-sheet";
 import { ImportSheet } from "@/components/hub/import-sheet";
 import { HubSectionRow } from "@/components/hub/hub-section-row";
 import { ModulesSheet } from "@/components/hub/modules-sheet";
-import { PersonalRecordsSheet } from "@/components/hub/prs-sheet";
-import { WorkoutHistorySheet } from "@/components/hub/workout-history-sheet";
 import { RemindersSheet } from "@/components/hub/reminders-sheet";
-import { JournalTimeline } from "@/components/journal/journal-timeline";
 import { Q } from "@/constants/quiet";
 import { useWeightUnit } from "@/hooks/use-weight-unit";
 import { applyReminders } from "@/services/notifications";
@@ -38,9 +35,6 @@ export default function HubScreen() {
   const [aboutOpen, setAboutOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
-  const [journalOpen, setJournalOpen] = useState(false);
-  const [prsOpen, setPrsOpen] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
   const [photoLock, setPhotoLockState] = useState(false);
   const [lengthUnit, setLengthUnit] = useState<LengthUnit>("in");
   const [accountMeta, setAccountMeta] = useState<AccountMeta | null>(null);
@@ -104,15 +98,6 @@ export default function HubScreen() {
             title="Body & Photos"
             subtitle="Measurements with photo captions & comparison"
             onPress={() => router.push("/body" as never)}
-          />
-
-          <View style={styles.divider} />
-
-          <HubSectionRow
-            icon={BookOpen}
-            title="Journal"
-            subtitle="Full daily timeline & diary notes"
-            onPress={() => router.push("/journal" as never)}
           />
 
           <View style={styles.divider} />
@@ -200,8 +185,8 @@ export default function HubScreen() {
 
           <HubSectionRow
             icon={Lock}
-            title="Lock photos"
-            subtitle="Require biometrics for photo timeline"
+            title="Lock photos and journal"
+            subtitle="Require biometrics for photos and journal"
             onPress={togglePhotoLock}
             trailing={
               <Switch
@@ -210,24 +195,6 @@ export default function HubScreen() {
                 trackColor={{ false: Q.color.line, true: Q.accent.brass }}
               />
             }
-          />
-
-          <Text style={styles.sectionHeader}>Activity & history</Text>
-
-          <HubSectionRow
-            icon={History}
-            title="Workout history"
-            subtitle="Review your past sessions"
-            onPress={() => setHistoryOpen(true)}
-          />
-
-          <View style={styles.divider} />
-
-          <HubSectionRow
-            icon={Trophy}
-            title="Personal records"
-            subtitle="Your best lift for each exercise"
-            onPress={() => setPrsOpen(true)}
           />
 
           <Text style={styles.sectionHeader}>Data & export</Text>
@@ -293,56 +260,11 @@ export default function HubScreen() {
       </Modal>
 
 
-      <Modal
-        visible={prsOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setPrsOpen(false)}
-      >
-        <View style={styles.modal}>
-          <Pressable
-            style={styles.backdrop}
-            onPress={() => setPrsOpen(false)}
-          />
-          <PersonalRecordsSheet onClose={() => setPrsOpen(false)} />
-        </View>
-      </Modal>
-
-      <Modal
-        visible={historyOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setHistoryOpen(false)}
-      >
-        <View style={styles.modal}>
-          <Pressable
-            style={styles.backdrop}
-            onPress={() => setHistoryOpen(false)}
-          />
-          <WorkoutHistorySheet onClose={() => setHistoryOpen(false)} />
-        </View>
-      </Modal>
-
       <ExportSheet visible={exportOpen} onClose={() => setExportOpen(false)} />
 
       <ImportSheet visible={importOpen} onClose={() => setImportOpen(false)} />
 
       <AboutSheet visible={aboutOpen} onClose={() => setAboutOpen(false)} />
-
-      <Modal
-        visible={journalOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setJournalOpen(false)}
-      >
-        <View style={styles.modal}>
-          <Pressable
-            style={styles.backdrop}
-            onPress={() => setJournalOpen(false)}
-          />
-          <JournalTimeline onClose={() => setJournalOpen(false)} />
-        </View>
-      </Modal>
 
     </>
   );

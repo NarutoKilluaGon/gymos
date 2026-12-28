@@ -6,8 +6,8 @@ import { Trash2 } from "lucide-react-native";
 
 import { HeroStat } from "@/components/ds/hero-stat";
 import { ModulePage } from "@/components/ds/module-page";
-import { DAILY_TARGETS } from "@/constants/targets";
 import { Q } from "@/constants/quiet";
+import { getEffectiveTarget } from "@/services/targets";
 import {
   addWater,
   getTodayWaterEntries,
@@ -26,17 +26,20 @@ export default function WaterScreen() {
   const router = useRouter();
   const [entries, setEntries] = useState<WaterEntry[]>([]);
   const [history, setHistory] = useState<{ dateKey: string; totalMl: number }[]>([]);
+  const [targetL, setTargetL] = useState<number>(2.5);
   const [cupMl, setCupMl] = useState<number>(250);
   const [customInput, setCustomInput] = useState("");
 
   const load = useCallback(async () => {
     try {
-      const [todayEntries, days] = await Promise.all([
+      const [todayEntries, days, waterTarget] = await Promise.all([
         getTodayWaterEntries(),
         getWaterHistoryTotals(7),
+        getEffectiveTarget("water"),
       ]);
       setEntries(todayEntries);
       setHistory(days);
+      setTargetL(waterTarget.value);
     } catch {
       setEntries([]);
     }
@@ -49,7 +52,7 @@ export default function WaterScreen() {
   );
 
   const totalMl = entries.reduce((sum, e) => sum + e.amountMl, 0);
-  const targetMl = DAILY_TARGETS.waterL * 1000;
+  const targetMl = Math.round(targetL * 1000);
 
   const handleAdd = async (ml: number) => {
     if (!Number.isFinite(ml) || ml < 25 || ml > 3000) {
@@ -96,7 +99,7 @@ export default function WaterScreen() {
     >
       <HeroStat
         value={(totalMl / 1000).toFixed(2)}
-        unit={`of ${DAILY_TARGETS.waterL.toFixed(1)} L`}
+        unit={`of ${targetL.toFixed(1)} L`}
         sentence={
           totalMl >= targetMl
             ? "Daily hydration target reached."

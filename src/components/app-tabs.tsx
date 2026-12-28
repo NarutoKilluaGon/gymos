@@ -53,13 +53,13 @@ const HIDDEN_TAB_ROUTES: readonly { name: string; href: string }[] = [
 ];
 
 const QUICK_JUMP_ITEMS = [
-  { label: "Journal", route: "/journal", Icon: BookOpen, color: Q.accent.brass },
+  { label: "Journal", route: "/journal", Icon: BookOpen, color: Q.accent.rose },
   { label: "Body & Photos", route: "/body", Icon: User, color: Q.accent.brass },
   { label: "Water", route: "/water", Icon: Droplets, color: Q.accent.cyan },
   { label: "Move", route: "/move", Icon: Footprints, color: Q.accent.periwinkle },
   { label: "Sleep", route: "/sleep", Icon: Moon, color: Q.accent.orchid },
   { label: "Cardio", route: "/cardio", Icon: Activity, color: Q.accent.periwinkle },
-  { label: "Supplements", route: "/supplements", Icon: Pill, color: Q.accent.brass },
+  { label: "Supplements", route: "/supplements", Icon: Pill, color: Q.accent.sand },
   { label: "Guides", route: "/guides", Icon: Compass, color: Q.accent.brass },
 ] as const;
 
@@ -185,22 +185,22 @@ function QuietTabTriggerButton({
         pressed && styles.tabButtonPressed,
       ]}
     >
-      <View
-        style={[
-          styles.dot,
-          { backgroundColor: isFocused ? accent : "transparent" },
-        ]}
-      />
       <Text
         style={[
           styles.tabLabel,
-          isFocused ? styles.tabLabelFocused : styles.tabLabelUnfocused,
+          isFocused ? [styles.tabLabelFocused, { color: accent }] : styles.tabLabelUnfocused,
         ]}
         numberOfLines={1}
         adjustsFontSizeToFit
       >
         {label}
       </Text>
+      <View
+        style={[
+          styles.underline,
+          { backgroundColor: isFocused ? accent : "transparent" },
+        ]}
+      />
     </Pressable>
   );
 }
@@ -254,12 +254,11 @@ const styles = StyleSheet.create({
   tabButtonPressed: {
     opacity: 0.7,
   },
-  dot: {
-    width: 5,
-    height: 5,
-    borderRadius: 3,
-    overflow: "hidden",
-    marginBottom: 8,
+  underline: {
+    width: 24,
+    height: 2,
+    borderRadius: 1,
+    marginTop: 5,
   },
   tabLabel: {
     fontSize: 12,
