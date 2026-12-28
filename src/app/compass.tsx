@@ -1,10 +1,34 @@
 import { Screen } from "@/components/ds/screen";
 import { northStarProgress } from "@/services/north-star-progress";
 import { compareMeasurements, measurementTime, measurementValueIn } from "@/services/measurement-values";
+import {
+  PatternsSection,
+  TargetsAndExperimentsSection,
+  YourStorySection,
+  YourWeekSection,
+  YouVsYouSection,
+} from "@/components/compass/v2-sections";
+import {
+  buildPatterns,
+  buildTrajectoryProjection,
+  buildYourStory,
+  buildYourWeek,
+  buildYouVsYou,
+  daysSinceFirstActivity,
+  selectColdStartState,
+} from "@/services/compass/v2-builders";
+import { getTargets, updateTargetValue } from "@/services/targets";
+import {
+  finishExperiment,
+  getExperiments,
+  resolveExperiment,
+} from "@/storage/repositories/experiments";
+import { getAllMoodCheckIns } from "@/storage/repositories/mood";
+import { getStartSnapshot } from "@/storage/repositories/start-snapshot";
+import type { DailyMoodCheckIn, Experiment, StartSnapshot, TargetItem, TargetKey } from "@/types/experiments";
 import React, { useCallback, useState } from "react";
 import {
   Pressable,
-  Share,
   StyleSheet,
   Text,
   View,
@@ -33,10 +57,9 @@ import type {
 } from "@/services/compass/types";
 import { DetailChartView, type ChartDataPoint } from "@/components/compass/detail-chart";
 import { NorthStarEditorSheet } from "@/components/dashboard/north-star-setup-card";
-import { Heatmap } from "@/components/insights/heatmap";
 import { MonthlySummaryCard } from "@/components/insights/monthly-summary";
-import { getHeatmap, getMonthlySummaries } from "@/services/insights";
-import type { HeatmapWeek, MonthlySummary } from "@/types/insights";
+import { getMonthlySummaries } from "@/services/insights";
+import type { MonthlySummary } from "@/types/insights";
 import { EraView } from "@/components/compass/era-view";
 import { PhotoTimelineView } from "@/components/compass/photo-compare";
 import { BodySheet } from "@/components/quick-add/body-sheet";
@@ -65,9 +88,13 @@ export default function CompassScreen() {
     period === "7d" ? "7D" : period === "30d" ? "30D" : period === "90d" ? "90D" : "All time";
   const [bodySheetVisible, setBodySheetVisible] = useState(false);
   const [goalEditorVisible, setGoalEditorVisible] = useState(false);
-  const [heatmap, setHeatmap] = useState<HeatmapWeek[]>([]);
   const [monthlies, setMonthlies] = useState<MonthlySummary[]>([]);
   const [pinnedNotes, setPinnedNotes] = useState<JournalEntry[]>([]);
+  const [targets, setTargets] = useState<TargetItem[]>([]);
+  const [experiments, setExperiments] = useState<Experiment[]>([]);
+  const [moods, setMoods] = useState<DailyMoodCheckIn[]>([]);
+  const [startSnapshot, setStartSnapshot] = useState<StartSnapshot | null>(null);
+  const [compareWeeksAgo, setCompareWeeksAgo] = useState(4);
 
   // Subview navigation states
   const [selectedEraComparison, setSelectedEraComparison] = useState<EraComparison | null>(null);
@@ -86,17 +113,23 @@ export default function CompassScreen() {
     try {
       // The consistency calendar and monthly summary moved here from Hub's
       // Insights sheet, so they load alongside the Compass context.
-      const [res, weeks, summaries, pinned] = await Promise.all([
+      const [res, summaries, pinned, tList, expList, moodList, snap] = await Promise.all([
         getCompassFindings(),
-        getHeatmap().catch(() => [] as HeatmapWeek[]),
         getMonthlySummaries().catch(() => [] as MonthlySummary[]),
         getPinnedJournalEntries().catch(() => [] as JournalEntry[]),
+        getTargets().catch(() => [] as TargetItem[]),
+        getExperiments().catch(() => [] as Experiment[]),
+        getAllMoodCheckIns().catch(() => [] as DailyMoodCheckIn[]),
+        getStartSnapshot().catch(() => null),
       ]);
       setContext(res.context);
       setFindings(res.findings);
-      setHeatmap(weeks);
       setMonthlies(summaries);
       setPinnedNotes(pinned);
+      setTargets(tList);
+      setExperiments(expList);
+      setMoods(moodList);
+      setStartSnapshot(snap);
     } catch {
       // Fallback
     } finally {
@@ -113,19 +146,6 @@ export default function CompassScreen() {
   const handleDismissFinding = async (findingId: string) => {
     await dismissFindingAction(findingId);
     setFindings((prev) => prev.filter((f) => f.id !== findingId));
-  };
-
-  const handleShareWeek = async () => {
-    const findingText = findings[0] ? `\nFinding: ${findings[0].sentence}` : "";
-    const message = `GymOS · Compass (This week)\nSessions: ${periodStats?.sessions.formatted ?? "—"}\nVolume: ${periodStats?.volume.formatted ?? "—"}${findingText}`;
-    try {
-      await Share.share({
-        message,
-        title: "GymOS Week in Review",
-      });
-    } catch {
-      // User cancelled
-    }
   };
 
   // If subviews are active, render them full screen
@@ -379,7 +399,7 @@ export default function CompassScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Share week summary"
-          onPress={handleShareWeek}
+          onPress={() => router.push("/share?type=week" as never)}
           hitSlop={8}
         >
           <Text style={styles.actionText}>Share</Text>
@@ -428,7 +448,110 @@ export default function CompassScreen() {
             <View style={styles.progressTick} />
           </View>
         ) : null}
+        {context && northStar?.metric && northStar.targetValue !== undefined ? (() => {
+          const proj = buildTrajectoryProjection(
+            primaryMeasurements.map((m) => ({
+              date: (m.date ?? m.timestamp).slice(0, 10),
+              value: measurementValueIn(m, goalUnit) ?? m.value,
+            })),
+            northStar.targetValue,
+            northStar.metric,
+          );
+          return proj.canProject ? (
+            <Text style={styles.headlineMeta}>
+              {proj.fastEtaDays
+                ? `Estimate: pace ~${Math.abs(proj.fastSlopePerWeek ?? 0)} ${goalUnit}/wk (${proj.fastEtaDays}d at current pace).`
+                : `Estimate: pace ~${Math.abs(proj.fastSlopePerWeek ?? 0)} ${goalUnit}/wk.`}
+            </Text>
+          ) : (
+            <Text style={styles.headlineMeta}>{proj.reason}</Text>
+          );
+        })() : null}
       </Pressable>
+
+      {/* 2b. Targets & Experiments + Cold start + You vs you + Patterns + Week + Story */}
+      {context ? (() => {
+        const cold = selectColdStartState(daysSinceFirstActivity(context));
+        const yvy = buildYouVsYou({ ctx: context, weeksAgo: compareWeeksAgo, startSnapshot, moods });
+        const patterns = buildPatterns({ ctx: context, targets });
+        const yourWeek = buildYourWeek({ ctx: context, targets });
+        const story = buildYourStory({
+          events: context.events,
+          pinnedNotes,
+          sessions: context.sessions,
+          photos: context.photos,
+          northStar: context.northStar,
+          weightUnit: context.weightUnit,
+        });
+        return (
+          <>
+            {cold.phase === "building" ? (
+              <View style={styles.consistencyBlock}>
+                <Text style={styles.blockLabel}>
+                  {`Building your baseline: day ${cold.dayNumber} of 14`}
+                </Text>
+                <View style={styles.progressTrack}>
+                  <View style={[styles.progressBar, { width: `${Math.round(cold.progressRatio * 100)}%` }]} />
+                </View>
+                <Text style={styles.blockCaption}>
+                  You vs you unlocks after 14 days of logging.
+                </Text>
+              </View>
+            ) : null}
+
+            <TargetsAndExperimentsSection
+              targets={targets}
+              experiments={experiments}
+              today={context.today}
+              onPressTarget={(key) => router.push(`/target/${key}` as never)}
+              onNewExperiment={() => router.push("/experiment/new" as never)}
+              onEndEarly={(exp) => {
+                void finishExperiment(exp.id, context.today, "too-early").then(() => loadData());
+              }}
+              onAdoptExperiment={(exp) => {
+                void (async () => {
+                  if (exp.targetKey !== "supplement" && typeof exp.to === "number") {
+                    await updateTargetValue(exp.targetKey as TargetKey, exp.to);
+                  }
+                  await resolveExperiment(exp.id, "adopted");
+                  await loadData();
+                })();
+              }}
+              onRevertExperiment={(exp) => {
+                void resolveExperiment(exp.id, "reverted").then(() => loadData());
+              }}
+              onRerunExperiment={(exp) => {
+                void (async () => {
+                  await resolveExperiment(exp.id, "rerun");
+                  router.push(`/experiment/new?target=${exp.targetKey}&days=${Math.max(21, exp.plannedDays + 7)}` as never);
+                })();
+              }}
+            />
+
+            {cold.phase !== "building" ? (
+              <YouVsYouSection
+                model={yvy}
+                weeksAgo={compareWeeksAgo}
+                onSelectWeeks={setCompareWeeksAgo}
+              />
+            ) : null}
+
+            <PatternsSection
+              patterns={patterns}
+              onTryPattern={(p) =>
+                router.push(`/experiment/new?target=${p.tryTarget}&watch=${p.watch}&days=14` as never)
+              }
+            />
+
+            <YourWeekSection
+              model={yourWeek}
+              onShare={() => router.push("/share?type=week" as never)}
+            />
+
+            <YourStorySection entries={story} />
+          </>
+        );
+      })() : null}
 
       {/* 3. Actions (findings, top 3 with evidence and one action) */}
       {findings.length > 0 ? (
@@ -888,21 +1011,9 @@ export default function CompassScreen() {
           </View>
         ) : null}
 
-        {heatmap.length > 0 && finishedSessionsCount > 0 ? (
-          <View style={styles.consistencyBlock}>
-            <Text style={styles.blockLabel}>Workout consistency</Text>
-            <Text style={styles.blockCaption}>
-              Last 17 weeks · darker means more workouts
-            </Text>
-            <View style={styles.heatmapWrap}>
-              <Heatmap weeks={heatmap} />
-            </View>
-          </View>
-        ) : null}
-
-        {monthlies.length > 0 ? (
+        {monthlies.filter((m) => m.workouts > 0).length > 0 ? (
           <View style={styles.monthlyBlock}>
-            <MonthlySummaryCard summaries={monthlies} />
+            <MonthlySummaryCard summaries={monthlies.filter((m) => m.workouts > 0)} />
           </View>
         ) : null}
       </View>
