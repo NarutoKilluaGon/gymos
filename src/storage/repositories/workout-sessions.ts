@@ -265,3 +265,51 @@ export async function deleteSession(id: string): Promise<boolean> {
 
   return removed !== null;
 }
+
+/**
+ * Mark a session as ignored (excluded from analytics/PRs), explicitly kept
+ * (overrides short/empty filter), or cleared back to automatic hygiene rules.
+ * Reversible and emits an append-only event.
+ */
+export async function setSessionAnalyticsFlag(
+  id: string,
+  flag: "ignore" | "keep" | "clear",
+): Promise<WorkoutSession | null> {
+  const updated = await withDailyLock(async () => {
+    const data = await readAllDailyActivitiesUnlocked();
+    for (const [bucket, activity] of Object.entries(data)) {
+      const found = (activity.workouts ?? []).find((item) => item?.id === id);
+      if (!found) continue;
+      const day = await readDailyActivityUnlocked(bucket);
+      let nextSession: WorkoutSession | null = null;
+      day.workouts = day.workouts.map((item) => {
+        if (item.id !== id) return item;
+        const next: WorkoutSession = { ...item };
+        if (flag === "ignore") {
+          next.ignoreInAnalytics = true;
+          delete next.keepInAnalytics;
+        } else if (flag === "keep") {
+          next.keepInAnalytics = true;
+          delete next.ignoreInAnalytics;
+        } else {
+          delete next.ignoreInAnalytics;
+          delete next.keepInAnalytics;
+        }
+        nextSession = next;
+        return next;
+      });
+      await writeDailyActivityUnlocked(day);
+      return nextSession;
+    }
+    return null;
+  });
+
+  if (updated) {
+    if (flag === "ignore") {
+      await appendEvent("workout.ignored", { workoutId: id });
+    } else if (flag === "keep") {
+      await appendEvent("workout.kept", { workoutId: id });
+    }
+  }
+  return updated;
+}

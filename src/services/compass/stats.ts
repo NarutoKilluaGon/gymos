@@ -27,7 +27,7 @@ export function computeCompassStats(
 
   // 1. Sessions & Volume & Gym time
   const currentSessions = ctx.sessions.filter((s) => {
-    if (!s.endedAt) return false;
+    if (!s.endedAt || s.ignoreInAnalytics) return false;
     const d = s.date || (s.startedAt ? s.startedAt.slice(0, 10) : "");
     return d <= ctx.today && (isAll || d >= currentCutoffStr);
   });
@@ -35,7 +35,7 @@ export function computeCompassStats(
   const previousSessions = isAll
     ? []
     : ctx.sessions.filter((s) => {
-        if (!s.endedAt) return false;
+        if (!s.endedAt || s.ignoreInAnalytics) return false;
         const d = s.date || (s.startedAt ? s.startedAt.slice(0, 10) : "");
         return d >= previousCutoffStr && d < currentCutoffStr;
       });

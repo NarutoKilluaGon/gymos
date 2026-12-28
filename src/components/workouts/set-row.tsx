@@ -14,6 +14,7 @@ import { Font } from "@/constants/design";
 import { F } from "@/constants/forge-theme";
 import { Q } from "@/constants/quiet";
 import { NumberField } from "@/components/workouts/number-field";
+import { checkSetSanity } from "@/services/forge/hygiene";
 import { round1 } from "@/services/forge/load";
 import type { WorkoutSet } from "@/types/gymos";
 
@@ -79,7 +80,15 @@ export function SetRow({
           ? String(refSet.reps)
           : "—";
 
+  const sanity = checkSetSanity({
+    reps: set.reps,
+    weight: set.weight,
+    unit: set.unit ?? unit,
+    confirmedUnusual: set.confirmedUnusual,
+  });
+
   return (
+    <View>
     <View style={[styles.row, isHighlighted && styles.rowHighlighted]}>
       {/* 1. SET / WARMUP BADGE (tap = warmup, double tap / long tap = failure) */}
       <Pressable
@@ -212,6 +221,12 @@ export function SetRow({
         </Animated.View>
       </Pressable>
     </View>
+    {sanity.flagged ? (
+      <Text style={styles.sanityWarning} accessibilityLiveRegion="polite">
+        {sanity.warning}
+      </Text>
+    ) : null}
+    </View>
   );
 }
 
@@ -297,5 +312,12 @@ const styles = StyleSheet.create({
   },
   prevTextActive: {
     color: F.mute,
+  },
+  sanityWarning: {
+    fontFamily: Font.sans,
+    fontSize: 11,
+    color: Q.accent.ember,
+    paddingLeft: 40,
+    paddingTop: 2,
   },
 });

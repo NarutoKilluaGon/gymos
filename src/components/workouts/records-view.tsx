@@ -1,5 +1,6 @@
 import { exerciseDisplayName } from "@/services/exercise-display-name";
 import { buildCatalog } from "@/services/forge/catalog";
+import { isFlaggedSet } from "@/services/forge/hygiene";
 import React, { useMemo, useState } from "react";
 import {
   Pressable,
@@ -54,7 +55,7 @@ export function RecordsView({
 
   // Compute records per exercise from completed sessions
   const exerciseRecordsMap = useMemo(() => {
-    const completed = sessions.filter((s) => s.endedAt);
+    const completed = sessions.filter((s) => s.endedAt && !s.ignoreInAnalytics);
     // Sort oldest to newest to compute deltas over previous records
     const chronological = [...completed].sort(
       (a, b) => new Date(a.startedAt).getTime() - new Date(b.startedAt).getTime(),
@@ -84,7 +85,12 @@ export function RecordsView({
         const currentRec: ExerciseRecords = rec;
 
         const validSets = ex.sets.filter(
-          (st) => st.completed && !st.warmup && typeof st.weight === "number" && st.weight > 0,
+          (st) =>
+            st.completed &&
+            !st.warmup &&
+            typeof st.weight === "number" &&
+            st.weight > 0 &&
+            !isFlaggedSet(st, unit),
         );
 
         // 1. Heaviest weight & 2. Best 1RM & 3. Most reps
@@ -146,7 +152,7 @@ export function RecordsView({
     }
 
     return map;
-  }, [sessions, catalog, currentMonthKey]);
+  }, [sessions, catalog, currentMonthKey, unit]);
 
   const allRecords = useMemo(() => {
     return Array.from(exerciseRecordsMap.values()).filter(

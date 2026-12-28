@@ -15,6 +15,8 @@ export type EventType =
   | "workout.cardio.removed"
   | "workout.finished"
   | "workout.deleted"
+  | "workout.ignored"
+  | "workout.kept"
   | "routine.created"
   | "routine.updated"
   | "routine.deleted"
@@ -94,6 +96,8 @@ export type EventPayload = {
   };
   /** Tombstone: hides the session's timeline entry. */
   "workout.deleted": { workoutId: ID };
+  "workout.ignored": { workoutId: ID; reason?: string };
+  "workout.kept": { workoutId: ID };
   "workout.finished": {
     workoutId: ID;
     durationMs: number;

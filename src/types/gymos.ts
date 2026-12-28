@@ -35,6 +35,8 @@ export type WorkoutSet = {
   toFailure?: boolean;
   /** Optional Reps in Reserve (0 = failure, 1 = 1 rep left in tank, etc.). */
   rir?: number;
+  /** True when user explicitly confirmed an unusual weight/rep value. */
+  confirmedUnusual?: boolean;
 };
 
 export type CardioActivity =
@@ -135,6 +137,12 @@ export type WorkoutSession = {
   prs?: SessionPr[];
   /** Optional post-workout feel rating: 1=Wrecked, 2=Tough, 3=Good, 4=Energized. */
   feel?: 1 | 2 | 3 | 4;
+  /** User explicitly marked this session as test/ignored in analytics. */
+  ignoreInAnalytics?: boolean;
+  /** User explicitly kept a short/empty session in analytics. */
+  keepInAnalytics?: boolean;
+  /** User confirmed an outlier volume session should be included in trends. */
+  outlierConfirmed?: boolean;
 };
 
 export type RoutineExercise = {
