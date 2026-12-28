@@ -326,7 +326,7 @@ export type Meal = {
   fat?: number;
   /** Optional per-food breakdown. Totals on this record stay
    *  authoritative — every existing reader (summary cards, insights,
-   *  streak, export) only reads the flat totals, so meals saved before
+   *  export) only reads the flat totals, so meals saved before
    *  this field existed keep working unchanged. */
   foods?: MealFood[];
 } & Micronutrients;

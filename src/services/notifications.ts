@@ -230,6 +230,7 @@ export async function applyReminders(
   for (const kind of REMINDER_KINDS) {
     await cancelReminder(kind);
   }
+  await cancelLegacyStreakNotifications();
 
   await Promise.all([
     scheduleDaily("workout", prefs.workout),
@@ -250,6 +251,7 @@ export async function cancelAllReminders(): Promise<void> {
   for (const kind of REMINDER_KINDS) {
     await cancelReminder(kind);
   }
+  await cancelLegacyStreakNotifications();
 }
 
 export const REST_NOTIFICATION_ID = "gymos-rest-timer";
@@ -298,6 +300,21 @@ export async function cancelRestTimerNotification(): Promise<void> {
   }
 }
 
+const LEGACY_STREAK_NOTIFICATION_IDS = [
+  "gymos-reminder-streak",
+  "nudge-streak-grace",
+] as const;
+
+/** Cancel any notifications left over from the removed streak feature. */
+export async function cancelLegacyStreakNotifications(): Promise<void> {
+  if (!Notifications) {
+    if (!(await loadModule()) || !Notifications) return;
+  }
+  for (const id of LEGACY_STREAK_NOTIFICATION_IDS) {
+    await Notifications.cancelScheduledNotificationAsync(id).catch(() => {});
+  }
+}
+
 const SMART_NUDGE_IDS = [
   "nudge-protein-gap",
   "nudge-workout-target",
@@ -315,7 +332,7 @@ export async function scheduleSmartNudges(
   if (!(await loadModule()) || !Notifications) return planned;
 
   try {
-    for (const id of SMART_NUDGE_IDS) {
+    for (const id of [...SMART_NUDGE_IDS, ...LEGACY_STREAK_NOTIFICATION_IDS]) {
       await Notifications.cancelScheduledNotificationAsync(id).catch(() => {});
     }
 

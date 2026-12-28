@@ -107,16 +107,16 @@ describe("backdate policy", () => {
     expect(evaluateBackdatePolicy("2026-12-01", "2026-12-23", "2026-11-01").allowed).toBe(false);
   });
 
-  it("allows pre-signup dates within 14d for history without streak credit", () => {
+  it("allows pre-signup dates within 14d for history without progress credit", () => {
     const res = evaluateBackdatePolicy("2026-12-18", "2026-12-23", "2026-12-20");
     expect(res.allowed).toBe(true);
-    expect(res.countsForStreak).toBe(false);
+    expect(res.countsForProgress).toBe(false);
   });
 
-  it("allows valid post-signup dates with streak credit", () => {
+  it("allows valid post-signup dates with progress credit", () => {
     const res = evaluateBackdatePolicy("2026-12-21", "2026-12-23", "2026-12-20");
     expect(res.allowed).toBe(true);
-    expect(res.countsForStreak).toBe(true);
+    expect(res.countsForProgress).toBe(true);
   });
 });
 
@@ -154,8 +154,6 @@ describe("nudges", () => {
         workoutsLast7Days: 1,
         plannedWorkoutsPerWeek: 4,
         daysSinceLastWeighIn: 5,
-        streakDays: 5,
-        todayActive: false,
       }),
     ).toEqual([]);
 
@@ -167,8 +165,6 @@ describe("nudges", () => {
       workoutsLast7Days: 1,
       plannedWorkoutsPerWeek: 4,
       daysSinceLastWeighIn: 5,
-      streakDays: 5,
-      todayActive: false,
     });
     expect(evening.length).toBe(2);
     expect(evening[0]!.kind).toBe("protein_gap");

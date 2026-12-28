@@ -139,7 +139,7 @@ export function TodayView({
         showToast(policy.reason ?? "This date cannot be logged.");
         return;
       }
-      if (!policy.countsForStreak && policy.reason) {
+      if (!policy.countsForProgress && policy.reason) {
         showToast(policy.reason);
       }
     }

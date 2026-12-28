@@ -247,7 +247,6 @@ describe("getMonthStats", () => {
 
     expect(stats.workoutsThisMonth).toBe(0);
     expect(stats.cardioThisMonth).toBe(0);
-    expect(stats.activeStreakDays).toBe(0);
   });
 
   it("does not count sessions from other months", () => {
@@ -261,103 +260,5 @@ describe("getMonthStats", () => {
 
     const stats = getMonthStats(2026, 9, summaryMap); // October
     expect(stats.workoutsThisMonth).toBe(0);
-  });
-});
-
-/* ------------------------------------------------------------------ */
-/*  Streak computation (via getMonthStats)                             */
-/* ------------------------------------------------------------------ */
-describe("streak computation", () => {
-  // We freeze "today" by mocking Date to a known day
-  const RealDate = globalThis.Date;
-
-  afterEach(() => {
-    globalThis.Date = RealDate;
-  });
-
-  function mockToday(isoDate: string) {
-    const fakeNow = new RealDate(isoDate).getTime();
-    // @ts-expect-error -- partial mock of Date constructor
-    globalThis.Date = class extends RealDate {
-      constructor(...args: unknown[]) {
-        if (args.length === 0) {
-          super(fakeNow);
-        } else {
-          super(...(args as [string | number]));
-        }
-      }
-
-      static now() {
-        return fakeNow;
-      }
-    };
-  }
-
-  it("computes a streak of consecutive days ending at today", () => {
-    mockToday("2026-10-09T12:00:00.000Z");
-    const summaryMap = buildCalendarSummaryMap(
-      [
-        makeSession("w1", "2026-10-07"),
-        makeSession("w2", "2026-10-08"),
-        makeSession("w3", "2026-10-09"),
-      ],
-      {},
-    );
-
-    const stats = getMonthStats(2026, 9, summaryMap);
-    expect(stats.activeStreakDays).toBe(3);
-  });
-
-  it("streak falls back to yesterday if today has no activity", () => {
-    mockToday("2026-10-09T12:00:00.000Z");
-    const summaryMap = buildCalendarSummaryMap(
-      [
-        makeSession("w1", "2026-10-07"),
-        makeSession("w2", "2026-10-08"),
-        // No session on Oct 9 (today)
-      ],
-      {},
-    );
-
-    const stats = getMonthStats(2026, 9, summaryMap);
-    expect(stats.activeStreakDays).toBe(2);
-  });
-
-  it("streak breaks on a gap day", () => {
-    mockToday("2026-10-09T12:00:00.000Z");
-    const summaryMap = buildCalendarSummaryMap(
-      [
-        makeSession("w1", "2026-10-06"),
-        // Oct 7 gap
-        makeSession("w2", "2026-10-08"),
-        makeSession("w3", "2026-10-09"),
-      ],
-      {},
-    );
-
-    const stats = getMonthStats(2026, 9, summaryMap);
-    expect(stats.activeStreakDays).toBe(2); // Oct 8 + Oct 9
-  });
-
-  it("cardio-only days count toward the streak", () => {
-    mockToday("2026-10-09T12:00:00.000Z");
-    const summaryMap = buildCalendarSummaryMap(
-      [makeSession("w1", "2026-10-08")],
-      { "2026-10-09": [makeCardioLog("c1")] },
-    );
-
-    const stats = getMonthStats(2026, 9, summaryMap);
-    expect(stats.activeStreakDays).toBe(2); // Oct 8 strength + Oct 9 cardio
-  });
-
-  it("streak is zero when no recent activity", () => {
-    mockToday("2026-10-09T12:00:00.000Z");
-    const summaryMap = buildCalendarSummaryMap(
-      [makeSession("w1", "2026-10-01")],
-      {},
-    );
-
-    const stats = getMonthStats(2026, 9, summaryMap);
-    expect(stats.activeStreakDays).toBe(0);
   });
 });

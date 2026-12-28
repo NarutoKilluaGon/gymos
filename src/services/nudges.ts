@@ -30,9 +30,6 @@ export type NudgeInput = {
   workoutsLast7Days: number;
   plannedWorkoutsPerWeek: number;
   daysSinceLastWeighIn: number | null;
-  /** Legacy inputs retained for callers while streak nudges stay disabled. */
-  streakDays?: number;
-  todayActive?: boolean;
   /** How many nudges have already fired today. */
   sentTodayCount?: number;
 };

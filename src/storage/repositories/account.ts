@@ -20,7 +20,7 @@ export const MAX_BACKDATE_DAYS = 14;
 
 /**
  * Read-only lookup: returns stored account meta if present, or null without
- * creating/writing a record. Safe inside pure/derived reads like getStreak().
+ * creating/writing a record. Safe inside pure/derived reads.
  */
 export async function peekAccountMeta(): Promise<AccountMeta | null> {
   const existing = await getStorage<AccountMeta>(ACCOUNT_KEY);
@@ -78,7 +78,7 @@ export async function markTourSeen(tab: TourTabKey): Promise<AccountMeta> {
 
 /**
  * Pure backdating policy check for workouts:
- * - Warns / disallows streak credit before account creation date.
+ * - Flags dates before account creation date as history-only.
  * - Flags dates older than MAX_BACKDATE_DAYS (14 days).
  */
 export function evaluateBackdatePolicy(
@@ -87,13 +87,13 @@ export function evaluateBackdatePolicy(
   accountCreatedKey?: string,
 ): {
   allowed: boolean;
-  countsForStreak: boolean;
+  countsForProgress: boolean;
   reason?: string;
 } {
   if (targetDateKey > todayKey) {
     return {
       allowed: false,
-      countsForStreak: false,
+      countsForProgress: false,
       reason: "Cannot log a workout in the future.",
     };
   }
@@ -107,7 +107,7 @@ export function evaluateBackdatePolicy(
   if (diffDays > MAX_BACKDATE_DAYS) {
     return {
       allowed: false,
-      countsForStreak: false,
+      countsForProgress: false,
       reason: `Past workouts can only be logged up to ${MAX_BACKDATE_DAYS} days back.`,
     };
   }
@@ -119,10 +119,10 @@ export function evaluateBackdatePolicy(
   if (createdDay && targetDateKey < createdDay) {
     return {
       allowed: true,
-      countsForStreak: false,
-      reason: `Before your account start date (${createdDay}) — saved for history, won't extend streaks.`,
+      countsForProgress: false,
+      reason: `Before your account start date (${createdDay}) — saved for history.`,
     };
   }
 
-  return { allowed: true, countsForStreak: true };
+  return { allowed: true, countsForProgress: true };
 }

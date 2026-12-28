@@ -256,22 +256,37 @@ describe("Batch C: Compass", () => {
       expect(finding?.sentence).toContain("Session duration shifted from 50 min to 75 min over your last 4 sessions.");
     });
 
-    it("Rule 5: Consistency (gate = 2 planned days/wk, current gap >= 1.5x usual)", () => {
+    it("Rule 5: Consistency (gate = 2 planned days/wk and 4+ weeks of history, plain count vs usual)", () => {
       const sessions: WorkoutSession[] = [
-        { id: "1", name: "A", date: "2026-09-20", startedAt: "2026-09-20T10:00:00Z", endedAt: "2026-09-20T11:00:00Z", exercises: [] },
-        { id: "2", name: "B", date: "2026-09-22", startedAt: "2026-09-22T10:00:00Z", endedAt: "2026-09-22T11:00:00Z", exercises: [] },
-        { id: "3", name: "C", date: "2026-09-24", startedAt: "2026-09-24T10:00:00Z", endedAt: "2026-09-24T11:00:00Z", exercises: [] },
-        { id: "4", name: "D", date: "2026-09-26", startedAt: "2026-09-26T10:00:00Z", endedAt: "2026-09-26T11:00:00Z", exercises: [] },
+        // 5 prior weeks of 3 sessions each
+        { id: "w1a", name: "A", date: "2026-08-24", startedAt: "2026-08-24T10:00:00Z", endedAt: "2026-08-24T11:00:00Z", exercises: [] },
+        { id: "w1b", name: "B", date: "2026-08-26", startedAt: "2026-08-26T10:00:00Z", endedAt: "2026-08-26T11:00:00Z", exercises: [] },
+        { id: "w1c", name: "C", date: "2026-08-28", startedAt: "2026-08-28T10:00:00Z", endedAt: "2026-08-28T11:00:00Z", exercises: [] },
+        { id: "w2a", name: "A", date: "2026-08-31", startedAt: "2026-08-31T10:00:00Z", endedAt: "2026-08-31T11:00:00Z", exercises: [] },
+        { id: "w2b", name: "B", date: "2026-09-02", startedAt: "2026-09-02T10:00:00Z", endedAt: "2026-09-02T11:00:00Z", exercises: [] },
+        { id: "w2c", name: "C", date: "2026-09-04", startedAt: "2026-09-04T10:00:00Z", endedAt: "2026-09-04T11:00:00Z", exercises: [] },
+        { id: "w3a", name: "A", date: "2026-09-07", startedAt: "2026-09-07T10:00:00Z", endedAt: "2026-09-07T11:00:00Z", exercises: [] },
+        { id: "w3b", name: "B", date: "2026-09-09", startedAt: "2026-09-09T10:00:00Z", endedAt: "2026-09-09T11:00:00Z", exercises: [] },
+        { id: "w3c", name: "C", date: "2026-09-11", startedAt: "2026-09-11T10:00:00Z", endedAt: "2026-09-11T11:00:00Z", exercises: [] },
+        { id: "w4a", name: "A", date: "2026-09-14", startedAt: "2026-09-14T10:00:00Z", endedAt: "2026-09-14T11:00:00Z", exercises: [] },
+        { id: "w4b", name: "B", date: "2026-09-16", startedAt: "2026-09-16T10:00:00Z", endedAt: "2026-09-16T11:00:00Z", exercises: [] },
+        { id: "w4c", name: "C", date: "2026-09-18", startedAt: "2026-09-18T10:00:00Z", endedAt: "2026-09-18T11:00:00Z", exercises: [] },
+        { id: "w5a", name: "A", date: "2026-09-21", startedAt: "2026-09-21T10:00:00Z", endedAt: "2026-09-21T11:00:00Z", exercises: [] },
+        { id: "w5b", name: "B", date: "2026-09-23", startedAt: "2026-09-23T10:00:00Z", endedAt: "2026-09-23T11:00:00Z", exercises: [] },
+        { id: "w5c", name: "C", date: "2026-09-25", startedAt: "2026-09-25T10:00:00Z", endedAt: "2026-09-25T11:00:00Z", exercises: [] },
+        // This week (2026-09-26..2026-10-02): 2 sessions
+        { id: "t1", name: "A", date: "2026-09-28", startedAt: "2026-09-28T10:00:00Z", endedAt: "2026-09-28T11:00:00Z", exercises: [] },
+        { id: "t2", name: "B", date: "2026-09-30", startedAt: "2026-09-30T10:00:00Z", endedAt: "2026-09-30T11:00:00Z", exercises: [] },
       ];
 
       // No active plan (below gate)
       const belowCtx = createMockContext({ sessions, today: "2026-10-02" });
       expect(checkConsistency(belowCtx)).toBeNull();
 
-      // With active plan (3 planned days) and 6-day gap (usual is 2 days)
+      // With active plan (3 planned days)
       const atGateCtx = createMockContext({
         sessions,
-        today: "2026-10-02", // 6 days after 2026-09-26
+        today: "2026-10-02",
         activePlan: {
           id: "plan-1",
           name: "PPL",
@@ -286,7 +301,7 @@ describe("Batch C: Compass", () => {
       const finding = checkConsistency(atGateCtx);
       expect(finding).not.toBeNull();
       expect(finding?.ruleId).toBe("consistency");
-      expect(finding?.sentence).toContain("It has been 6 days since your last session; your typical gap is 2 days.");
+      expect(finding?.sentence).toBe("2 sessions this week. Your usual is 3.");
     });
 
     it("Rule 7: Calorie adherence (gate = 7 logged days in 14 days)", () => {

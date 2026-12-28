@@ -81,8 +81,6 @@ export default function TabLayout() {
             workoutsLast7Days,
             plannedWorkoutsPerWeek: 4,
             daysSinceLastWeighIn: null,
-            streakDays: 0,
-            todayActive: false,
           });
         }
       } catch {

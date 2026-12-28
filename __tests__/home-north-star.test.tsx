@@ -37,7 +37,6 @@ jest.mock("@/components/dashboard/workout-card", () => ({ WorkoutCard: () => nul
 jest.mock("@/components/dashboard/daily-targets-card", () => ({ DailyTargetsCard: () => null }));
 jest.mock("@/components/dashboard/supplement-log-sheet", () => ({ SupplementLogSheet: () => null }));
 jest.mock("@/components/dashboard/greeting", () => ({ Greeting: () => null }));
-jest.mock("@/components/dashboard/streak-card", () => ({ StreakCard: () => null }));
 jest.mock("@/components/dashboard/first-run-checklist", () => ({ FirstRunChecklistCard: () => null }));
 jest.mock("@/components/ui/fade-in", () => ({
   FadeIn: (props: { children: unknown }) => props.children,
@@ -89,9 +88,6 @@ jest.mock("@/storage/repositories/water", () => ({
 jest.mock("@/storage/repositories/workout-sessions", () => ({
   getActiveSession: jest.fn(async () => null),
   getAllSessions: jest.fn(async () => []),
-}));
-jest.mock("@/services/streak", () => ({
-  getStreak: jest.fn(async () => ({ days: 0, todayActive: false })),
 }));
 jest.mock("@/services/export", () => ({ shouldShowExportNudge: jest.fn(async () => false) }));
 jest.mock("@/services/progress-photos", () => ({ pickAndSavePhotoFromLibrary: jest.fn() }));

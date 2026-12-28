@@ -50,7 +50,7 @@ export const finishedSessions = (
 
 /**
  * The one definition of a *completed* workout, shared by every consumer that
- * counts workouts (streak, heatmap, weekly/monthly stats, History,
+ * counts workouts (heatmap, weekly/monthly stats, History,
  * Today, Timeline). It was finished (`endedAt`) AND holds something real: at
  * least one completed non-warm-up set (`isWorkSet`, the rule volume, PRs and
  * the grid use) or meaningful cardio (an entry with a positive duration).

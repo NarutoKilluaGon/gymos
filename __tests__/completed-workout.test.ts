@@ -12,7 +12,6 @@ import {
   getMonthlySummaries,
   getWeekInsights,
 } from "@/services/insights";
-import { computeStreak } from "@/services/streak";
 import { getTimeline } from "@/services/timeline";
 import { getWorkoutHistory } from "@/services/workout-history";
 import { saveSession } from "@/storage/repositories/workout-sessions";
@@ -180,37 +179,6 @@ describe("completedSessions / sessionsInLast", () => {
       "work",
     ]);
   });
-});
-
-describe("streak agrees with the shared predicate", () => {
-  const now = new Date(`${TODAY}T12:00:00`);
-  const activity = (workouts: WorkoutSession[]) => ({
-    [TODAY]: {
-      date: TODAY,
-      water: [],
-      workouts,
-      meals: [],
-      sleep: [],
-      measurements: [],
-      journal: [],
-    },
-  });
-
-  const cases: { label: string; workouts: WorkoutSession[]; days: number }[] = [
-    { label: "completed work", workouts: [withWork("a")], days: 1 },
-    { label: "zero completed work", workouts: [zeroWork("a")], days: 0 },
-    { label: "unfinished", workouts: [unfinished("a")], days: 0 },
-    { label: "warm-up only", workouts: [warmupOnly("a")], days: 0 },
-    { label: "meaningful cardio", workouts: [cardioOnly("a")], days: 1 },
-  ];
-
-  for (const { label, workouts, days } of cases) {
-    it(`${label} -> streak ${days}`, () => {
-      expect(
-        computeStreak(activity(workouts), new Set(), {}, now).days,
-      ).toBe(days);
-    });
-  }
 });
 
 describe("Insights count completed workouts only", () => {

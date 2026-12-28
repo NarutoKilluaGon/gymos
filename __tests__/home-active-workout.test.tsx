@@ -55,7 +55,6 @@ jest.mock("@/components/ui/fade-in", () => ({
 jest.mock("@/components/dashboard/daily-targets-card", () => ({ DailyTargetsCard: () => null }));
 jest.mock("@/components/dashboard/supplement-log-sheet", () => ({ SupplementLogSheet: () => null }));
 jest.mock("@/components/dashboard/greeting", () => ({ Greeting: () => null }));
-jest.mock("@/components/dashboard/streak-card", () => ({ StreakCard: () => null }));
 jest.mock("@/components/dashboard/north-star-setup-card", () => ({
   NorthStarSetupCard: () => null,
   NorthStarEditorSheet: () => null,
@@ -95,9 +94,6 @@ jest.mock("@/storage/repositories/water", () => ({
   getTodayWater: jest.fn(async () => 0),
 }));
 jest.mock("@/services/progress-photos", () => ({ pickAndSavePhotoFromLibrary: jest.fn() }));
-jest.mock("@/services/streak", () => ({
-  getStreak: jest.fn(async () => ({ days: 0, todayActive: false })),
-}));
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 // react-test-renderer ships with jest-expo (no @types), so load it untyped.

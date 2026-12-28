@@ -159,9 +159,6 @@ jest.mock("@/storage/repositories/water", () => ({
   }),
 }));
 jest.mock("@/services/progress-photos", () => ({ pickAndSavePhotoFromLibrary: jest.fn() }));
-jest.mock("@/services/streak", () => ({
-  getStreak: jest.fn(async () => ({ days: 3, todayActive: mockToday().todayActive })),
-}));
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 // react-test-renderer ships with jest-expo (no @types), so load it untyped.

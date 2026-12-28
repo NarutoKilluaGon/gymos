@@ -348,7 +348,7 @@ export async function getTimeline(): Promise<TimelineItem[]> {
       if (event.type !== "workout.finished") return true;
 
       // A workout that has been reopened, or finished with nothing logged,
-      // is not a completed workout (same rule as streak/History/Insights).
+      // is not a completed workout (same rule as History/Insights).
       const stored = sessionsById.get(event.payload.workoutId);
 
       return !stored || isCompletedWorkout(stored);

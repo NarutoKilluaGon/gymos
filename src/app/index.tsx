@@ -46,7 +46,6 @@ import { buildHomeSummarySentence } from "@/services/dashboard/home-sentence";
 import { fromKg, sessionVolumeKg, sessionSetProgress } from "@/services/forge/load";
 import { dayFor } from "@/services/forge/plan";
 import { activePlan } from "@/services/forge/settings";
-import { getStreak, type Streak } from "@/services/streak";
 import { getForgeSettings } from "@/storage/repositories/forge-settings";
 import { addJournalEntry } from "@/storage/repositories/journal";
 import { addCardioLog } from "@/storage/repositories/nourish-cardio";
@@ -173,7 +172,6 @@ export default function HomeScreen() {
   const [sleep, setSleep] = useState<SleepSession[]>([]);
   const [hasRecentSleep, setHasRecentSleep] = useState(false);
   const [recentSleepHours, setRecentSleepHours] = useState(0);
-  const [streak, setStreak] = useState<Streak>({ days: 0, todayActive: false });
   const [checklistDismissed, setChecklistDismissedState] = useState(false);
 
   useFocusEffect(
@@ -199,7 +197,6 @@ export default function HomeScreen() {
           () => (typeof getMeasurements === "function" ? getMeasurements() : Promise.resolve([])),
           setGoalReadings,
         );
-        await load(() => getStreak(undefined, true), setStreak);
         await load(getActiveSession, (active) => setActiveWorkout(active ?? undefined));
         await load(
           () => getDailyMacroTotals(todayKey),
@@ -276,7 +273,8 @@ export default function HomeScreen() {
 
   async function refreshLoggedDays() {
     try {
-      setStreak(await getStreak(undefined, true));
+      const sessions = await getAllSessions();
+      setAllSessionsList(sessions);
     } catch {
       // Saving succeeded; a failed refresh must not report it as a failed save.
     }
@@ -385,7 +383,7 @@ export default function HomeScreen() {
   // Day index for week strip (0 = Mon, 6 = Sun)
   const todayDayOfWeek = (new Date().getDay() + 6) % 7;
   const weekStart = addDaysToKey(todayKey, -todayDayOfWeek);
-  const completedDays = streak.loggedWeekDays ?? allSessionsList
+  const completedDays = allSessionsList
     .filter((session) => Boolean(session.endedAt) && session.date)
     .map((session) => session.date!)
     .filter((date, index, dates) => dates.indexOf(date) === index)

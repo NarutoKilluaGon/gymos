@@ -9,7 +9,6 @@ import { recordMeasurement, getMeasurements, getLatestMeasurement, deleteMeasure
 import { getNourishSettings, saveNourishSettings } from "@/storage/repositories/nourish-settings";
 import { updateForgeSettings } from "@/storage/repositories/forge-settings";
 import { addDaysToKey, getTodayKey } from "@/utils/date";
-import { getStreak } from "@/services/streak";
 
 beforeEach(async () => {
   await AsyncStorage.clear();
@@ -65,16 +64,4 @@ it("unit switches do not create a weight or waist trend", async () => {
 it("rejects impossible measurement dates before writing", async () => {
   await expect(recordMeasurement({ type: "weight", value: 80, unit: "kg", date: "2026-02-31" })).rejects.toThrow("Invalid measurement date");
   expect(await getMeasurements()).toEqual([]);
-});
-
-it("the week strip includes earlier logged days but does not mark an empty or future day", async () => {
-  // Thursday: Monday and Wednesday logged, Thursday still empty.
-  for (const date of ["2026-10-12", "2026-10-14", "2026-10-16"]) {
-    const activity = await getDailyActivity(date);
-    activity.water.push({ id: date, amountMl: 250, timestamp: `${date}T12:00:00Z` });
-    await saveDailyActivity(activity);
-  }
-  const streak = await getStreak(new Date(2026, 9, 15, 12), true);
-  expect(streak.loggedWeekDays).toEqual([0, 2]);
-  expect(streak.todayActive).toBe(false);
 });

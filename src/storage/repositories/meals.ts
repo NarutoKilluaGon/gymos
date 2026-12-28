@@ -365,8 +365,8 @@ export async function getAllMeals(): Promise<Meal[]> {
 
 /**
  * Every local date key with at least one logged meal. Purpose-built for
- * streak.ts, which previously read `activity.meals.length > 0` straight
- * off the shared daily blob — now that meals live elsewhere, streak
+ * Callers that previously read `activity.meals.length > 0` straight
+ * off the shared daily blob now read from this dedicated store.
  * needs an existence check per date rather than the full meal list.
  */
 export async function getMealDateKeys(): Promise<Set<string>> {

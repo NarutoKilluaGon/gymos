@@ -136,7 +136,7 @@ export function getMonthGrid(
 }
 
 /**
- * Monthly stats: workouts, cardio sessions, active streak.
+ * Monthly stats: workouts and cardio sessions.
  */
 export function getMonthStats(
   year: number,
@@ -145,7 +145,6 @@ export function getMonthStats(
 ): {
   workoutsThisMonth: number;
   cardioThisMonth: number;
-  activeStreakDays: number;
 } {
   let workouts = 0;
   let cardio = 0;
@@ -158,35 +157,8 @@ export function getMonthStats(
     if (summary?.hasCardio) cardio++;
   }
 
-  // Compute current streak ending at today (or yesterday)
-  const today = new Date();
-  let streak = 0;
-  let check = new Date(today);
-
-  // Check today
-  let checkKey = toDateKey(check);
-  let hasActivityToday = summaryMap.get(checkKey)?.hasStrength || summaryMap.get(checkKey)?.hasCardio;
-
-  if (!hasActivityToday) {
-    // If nothing today yet, check from yesterday
-    check.setDate(check.getDate() - 1);
-    checkKey = toDateKey(check);
-  }
-
-  while (true) {
-    const s = summaryMap.get(checkKey);
-    if (s?.hasStrength || s?.hasCardio) {
-      streak++;
-      check.setDate(check.getDate() - 1);
-      checkKey = toDateKey(check);
-    } else {
-      break;
-    }
-  }
-
   return {
     workoutsThisMonth: workouts,
     cardioThisMonth: cardio,
-    activeStreakDays: streak,
   };
 }

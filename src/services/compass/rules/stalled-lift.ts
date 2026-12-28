@@ -46,24 +46,24 @@ export function checkStalledLift(ctx: CompassDataContext): Finding | null {
     }
   }
 
-  // Find stalled exercise with longest streak >= 4
+  // Find stalled exercise with longest run >= 4
   for (const [exerciseId, history] of exerciseHistory.entries()) {
     if (history.length < COMPASS_CONSTANTS.STALLED_LIFT_MIN_SESSIONS) continue;
 
     const first = history[0];
-    let streak = 0;
+    let run = 0;
     for (const entry of history) {
       if (entry.topWeight === first.topWeight && entry.topReps === first.topReps) {
-        streak++;
+        run++;
       } else {
         break;
       }
     }
 
-    if (streak >= COMPASS_CONSTANTS.STALLED_LIFT_MIN_SESSIONS) {
+    if (run >= COMPASS_CONSTANTS.STALLED_LIFT_MIN_SESSIONS) {
       const windowEnd = sessions[0].date || ctx.today;
-      const sentence = `${first.name} has held at ${first.topWeight} ${first.unit} × ${first.topReps} for ${streak} sessions.`;
-      const evidence = `n = ${streak} consecutive sessions, last 28 days`;
+      const sentence = `${first.name} has held at ${first.topWeight} ${first.unit} × ${first.topReps} for ${run} sessions.`;
+      const evidence = `n = ${run} consecutive sessions, last 28 days`;
 
       return {
         id: `stalled-lift:${exerciseId}:${windowEnd}`,
@@ -73,9 +73,9 @@ export function checkStalledLift(ctx: CompassDataContext): Finding | null {
         sentence,
         evidence,
         importance: 0.75,
-        confidence: Math.min(1, streak / 6),
+        confidence: Math.min(1, run / 6),
         window: {
-          from: sessions[Math.min(sessions.length - 1, streak - 1)].date || ctx.today,
+          from: sessions[Math.min(sessions.length - 1, run - 1)].date || ctx.today,
           to: windowEnd,
         },
         action: { label: `See ${first.name}`, route: "/workouts" },
