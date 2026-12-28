@@ -28,13 +28,39 @@ export const Q = {
   },
 
   accent: {
-    brass: "#C9A25A", // Home, Hub, badges, primary CTA on Home
+    brass: "#C9A25A", // Home, Hub, Compass, badges
     ember: "#F0A04B", // Forge / Workouts, active workout CTA, timer, set pills
     sage: "#8CC5A2", // Nourish / Nutrition, logged meals, calorie progress
-    periwinkle: "#93A9F2", // Move / Steps
+    periwinkle: "#93A9F2", // Move / Steps & Cardio, fat
     orchid: "#B79AE8", // Sleep
     cyan: "#6CC4D8", // Water
-    red: "#E5534B", // Over budget only, destructive actions, errors
+    sand: "#D9B86C", // Carbs & Supplements
+    rose: "#E58F9C", // Journal & Mood
+    red: "#E5534B", // Over budget only (never inside Compass)
+  },
+
+  /** Precomputed solid flat tint panels (~11% accent over bg #141311). */
+  tint: {
+    brass: "#2A241A",
+    ember: "#2C2317",
+    sage: "#212721",
+    periwinkle: "#22242A",
+    orchid: "#262229",
+    cyan: "#1E2627",
+    sand: "#2A251B",
+    rose: "#2B2120",
+  },
+
+  /** Precomputed solid track colors (~20% accent over bg #141311). */
+  track: {
+    brass: "#38301F",
+    ember: "#402F1C",
+    sage: "#2C362E",
+    periwinkle: "#2D313E",
+    orchid: "#342E3C",
+    cyan: "#253639",
+    sand: "#3B3423",
+    rose: "#3E2C2D",
   },
 
   font: {

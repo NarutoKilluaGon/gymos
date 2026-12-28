@@ -41,6 +41,34 @@ export function convertLength(
 
 const SLEEP_TARGET_KEY = "@gymos/sleep-target-hours";
 const STEP_TARGET_KEY = "@gymos/step-target";
+const WATER_TARGET_KEY = "@gymos/water-target-ml";
+
+export async function getWaterTargetMl(): Promise<number> {
+  try {
+    const value = await AsyncStorage.getItem(WATER_TARGET_KEY);
+    if (value !== null) {
+      const parsed = parseInt(value, 10);
+      if (!isNaN(parsed) && parsed >= 500) return parsed;
+    }
+    return 2500;
+  } catch {
+    return 2500;
+  }
+}
+
+export async function setWaterTargetMl(ml: number): Promise<void> {
+  const previous = await getWaterTargetMl();
+  const clamped = Math.max(500, Math.min(10000, Math.round(ml)));
+  await AsyncStorage.setItem(WATER_TARGET_KEY, String(clamped));
+  if (previous !== clamped) {
+    await recordEvent("target.changed", {
+      module: "habits",
+      key: "waterMl",
+      from: previous,
+      to: clamped,
+    });
+  }
+}
 
 export async function getSleepTargetHours(): Promise<number> {
   try {

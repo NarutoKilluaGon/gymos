@@ -54,7 +54,12 @@ export type EventType =
   | "meal.feel.logged"
   | "journal.updated"
   | "journal.pinned"
-  | "photo.updated";
+  | "photo.updated"
+  | "experiment.started"
+  | "experiment.finished"
+  | "experiment.cancelled"
+  | "experiment.resolved"
+  | "mood.logged";
 
 /**
  * Typed payload for each event variant.
@@ -263,6 +268,34 @@ export type EventPayload = {
     kind?: string;
     pose?: string;
     note?: string;
+  };
+  "experiment.started": {
+    experimentId: ID;
+    targetKey: string;
+    from: number | string;
+    to: number | string;
+    plannedDays: number;
+    watch: string[];
+  };
+  "experiment.finished": {
+    experimentId: ID;
+    targetKey: string;
+    verdict: string;
+  };
+  "experiment.cancelled": {
+    experimentId: ID;
+    targetKey: string;
+  };
+  "experiment.resolved": {
+    experimentId: ID;
+    targetKey: string;
+    resolution: "adopted" | "reverted" | "rerun";
+  };
+  "mood.logged": {
+    date: string;
+    mood: "low" | "meh" | "okay" | "good" | "great";
+    energy?: "low" | "steady" | "charged";
+    tags?: string[];
   };
 };
 
